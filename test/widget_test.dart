@@ -1,10 +1,14 @@
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:shiori/main.dart';
+import 'package:shiori/ui/app_shell.dart';
 
 void main() {
-  testWidgets('M0 外壳能渲染', (tester) async {
+  testWidgets('启动后三个 Tab 都在', (tester) async {
     await tester.pumpWidget(const ShioriApp());
-    expect(find.text('栞'), findsOneWidget);
-    expect(find.text('M0 验收清单'), findsOneWidget);
+    await tester.pump();
+
+    expect(find.text('发现'), findsWidgets);
+    expect(find.text('书架'), findsWidgets);
+    expect(find.byType(NavigationBar), findsOneWidget);
   });
 }

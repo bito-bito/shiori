@@ -1,0 +1,34 @@
+import 'models.dart';
+
+/// 源接口。M1 先用 Dart 实现的「内置源」把链路跑通，
+/// M1.5 再在这个接口后面挂 QuickJS 运行时（兼容 Venera 的图源）。
+abstract class Source {
+  /// 全局唯一、永不变更的标识
+  String get key;
+
+  /// 显示名
+  String get name;
+
+  /// 内容类型
+  MediaType get type;
+
+  /// 是否内置（内置源不可删除，只能停用）
+  bool get builtin => true;
+
+  /// 支持的语种，用于 UI 提示
+  String get language => '';
+
+  Future<List<SearchItem>> search(String keyword, {int page = 1});
+
+  Future<WorkDetail> loadDetail(String id);
+
+  Future<ChapterContent> loadChapter(String detailId, String chapterId);
+}
+
+/// 源抛出的可读错误，UI 直接展示 message。
+class SourceException implements Exception {
+  SourceException(this.message);
+  final String message;
+  @override
+  String toString() => message;
+}
