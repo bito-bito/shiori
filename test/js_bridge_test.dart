@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shiori/runtime/js_bridge.dart';
 
@@ -35,10 +37,16 @@ void main() {
   test('编解码与哈希', () {
     final b = JsBridge();
     final b64 = b.call({'op': 'b64.encode', 's': '你好'});
-    expect(b.call({'op': 'b64.decode', 's': b64}), '你好');
-    expect(b.call({'op': 'hash', 'alg': 'md5', 's': 'abc'}),
+    expect(utf8.decode(b.call({'op': 'b64.decode', 's': b64}) as List<int>), '你好');
+
+    // Convert.md5 返回原始字节（与 Venera 语义一致），不是 hex 字符串
+    String hex(dynamic v) => (v as List<int>)
+        .map((e) => e.toRadixString(16).padLeft(2, '0'))
+        .join();
+
+    expect(hex(b.call({'op': 'hash', 'alg': 'md5', 's': 'abc'})),
         '900150983cd24fb0d6963f7d28e17f72');
-    expect(b.call({'op': 'hash', 'alg': 'sha1', 's': 'abc'}),
+    expect(hex(b.call({'op': 'hash', 'alg': 'sha1', 's': 'abc'})),
         'a9993e364706816aba3e25717850c26c9cd0d89d');
   });
 
