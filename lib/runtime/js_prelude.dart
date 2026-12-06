@@ -80,13 +80,21 @@ const Network = {
 const Convert = {
   encodeUtf8: (s) => __native({ op: "utf8.encode", s: s }),
   decodeUtf8: (b) => __native({ op: "utf8.decode", s: b }),
+  encodeBase64: (s) => __native({ op: "b64.encode", s: s }),
+  decodeBase64: (s) => __native({ op: "b64.decode", s: s }),
+  // 旧命名，兼容早期源
   base64Encode: (s) => __native({ op: "b64.encode", s: s }),
   base64Decode: (s) => __native({ op: "b64.decode", s: s }),
   hexEncode: (s) => __native({ op: "hex.encode", s: s }),
+  // 返回的是原始字节（ArrayBuffer），不是十六进制字符串
   md5: (s) => __native({ op: "hash", alg: "md5", s: s }),
   sha1: (s) => __native({ op: "hash", alg: "sha1", s: s }),
   sha256: (s) => __native({ op: "hash", alg: "sha256", s: s }),
   sha512: (s) => __native({ op: "hash", alg: "sha512", s: s }),
+  decryptAesEcb: (value, key) => __native({ op: "aes.decrypt", mode: "ecb", value: value, key: key }),
+  decryptAesCbc: (value, key, iv) => __native({ op: "aes.decrypt", mode: "cbc", value: value, key: key, iv: iv }),
+  decryptAesCfb: (value, key, iv) => __native({ op: "aes.decrypt", mode: "cfb", value: value, key: key, iv: iv }),
+  decryptAesOfb: (value, key, iv) => __native({ op: "aes.decrypt", mode: "ofb", value: value, key: key, iv: iv }),
 };
 
 const UI = {
@@ -104,6 +112,29 @@ const console = {
   info: (...a) => __native({ op: "log", msg: a.map(String).join(" ") }),
   warn: (...a) => __native({ op: "log", msg: a.map(String).join(" ") }),
   error: (...a) => __native({ op: "log", msg: a.map(String).join(" ") }),
+};
+
+// 不少源直接用浏览器的 fetch（例如禁漫天堂在 init 里拉域名列表），
+// 这里按标准的 Response 形状包一层。
+globalThis.fetch = async (url, opts) => {
+  opts = opts || {};
+  const r = await __native({
+    op: "http",
+    method: (opts.method || "GET").toUpperCase(),
+    url: url,
+    headers: opts.headers,
+    data: opts.body,
+  });
+  const text = r.body == null ? "" : r.body;
+  return {
+    status: r.status,
+    ok: r.status >= 200 && r.status < 300,
+    headers: r.headers || {},
+    url: url,
+    body: text,
+    text: async () => text,
+    json: async () => JSON.parse(text),
+  };
 };
 
 function createUuid() { return __native({ op: "uuid" }); }
