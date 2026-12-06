@@ -68,7 +68,7 @@ class JsSource implements Source {
     final engine = FlutterQjs(
       stackSize: 2 * 1024 * 1024,
       memoryLimit: 128 * 1024 * 1024,
-      timeout: 30,
+      timeout: 30000, // 毫秒：单次求值超过 30 秒中断，防止坏源卡死 UI
       hostPromiseRejectionHandler: (e) => debugPrint('[js:$key] 未处理的 Promise 异常: $e'),
     );
     engine.dispatch();
