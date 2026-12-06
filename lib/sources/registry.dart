@@ -1,8 +1,10 @@
 import '../core/source.dart';
+import '../runtime/js_source.dart';
 import 'mangadex_source.dart';
+import 'repo.dart';
 
-/// 所有可用源。M1 只有内置的 Dart 源；
-/// M1.5 起这里会加入 QuickJS 源（从仓库导入），但接口不变。
+/// 所有可用源：内置 + 用户从仓库导入的 JS 源。
+/// M1.5 起 JS 源和内置源实现同一个接口，UI 不需要区分。
 class Sources {
   static final List<Source> all = <Source>[
     MangaDexSource(),
@@ -13,5 +15,18 @@ class Sources {
       if (s.key == key) return s;
     }
     return null;
+  }
+
+  /// 把已安装的 JS 源挂进列表（引擎是懒创建的，这里很便宜）。
+  static void loadInstalled() {
+    for (final meta in SourceRepos.instance.installed) {
+      if (byKey(meta.key) != null) continue;
+      all.add(JsSource(
+        key: meta.key,
+        displayName: meta.name,
+        script: '',
+        version: meta.version,
+      ));
+    }
   }
 }

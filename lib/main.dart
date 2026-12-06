@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import 'sources/registry.dart';
+import 'sources/repo.dart';
 import 'store/stores.dart';
 import 'ui/app_shell.dart';
 
@@ -8,5 +10,7 @@ Future<void> main() async {
   await SourceRegistry.instance.load();
   await ShelfStore.instance.load();
   await HistoryStore.instance.load();
+  await SourceRepos.instance.load();
+  Sources.loadInstalled();
   runApp(const ShioriApp());
 }

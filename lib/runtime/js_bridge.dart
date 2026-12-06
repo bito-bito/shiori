@@ -1,0 +1,275 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:crypto/crypto.dart' as crypto;
+import 'package:flutter/foundation.dart';
+import 'package:html/dom.dart' as dom;
+import 'package:html/parser.dart' as html_parser;
+import 'package:http/http.dart' as http;
+
+/// JS 与 Dart 之间的通道。
+///
+/// [call] 是唯一的入口：JS 侧 `__native(payload)`。
+/// 取值类操作（DOM、cookie、编解码）同步返回；网络请求返回 Future，
+/// 在 JS 侧表现为 Promise。
+class JsBridge {
+  JsBridge({this.sourceKey = '', this.onLog});
+
+  final String sourceKey;
+  final void Function(String message)? onLog;
+
+  static const _ua =
+      'Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 '
+      '(KHTML, like Gecko) Version/18.5 Mobile/15E148 Safari/604.1';
+
+  final http.Client _client = http.Client();
+  final Map<int, dom.Node> _nodes = {};
+  final Map<String, Map<String, String>> _cookies = {};
+  final Map<String, dynamic> _data = {};
+  int _seq = 1;
+
+  dynamic call(dynamic arg) {
+    if (arg is! Map) return null;
+    final req = arg.cast<String, dynamic>();
+    final op = (req['op'] as String?) ?? '';
+    switch (op) {
+      case 'http':
+        return _http(req);
+      case 'httpBytes':
+        return _http(req, wantBytes: true);
+      default:
+        return _sync(op, req);
+    }
+  }
+
+  dynamic _sync(String op, Map<String, dynamic> req) {
+    switch (op) {
+      case 'doc':
+        final doc = html_parser.parse((req['html'] as String?) ?? '');
+        return _store(doc);
+      case 'qs':
+        final n = _node(req['h']);
+        if (n is! dom.Element) return -1;
+        return _store(n.querySelector(req['sel'] as String));
+      case 'qsa':
+        final n = _node(req['h']);
+        if (n is! dom.Element) return const <int>[];
+        return n
+            .querySelectorAll(req['sel'] as String)
+            .map((e) => _store(e))
+            .toList();
+      case 'byid':
+        final n = _node(req['h']);
+        if (n is! dom.Element) return -1;
+        return _store(n.querySelector('#${req['id']}'));
+      case 'text':
+        return _node(req['h'])?.text ?? '';
+      case 'attrs':
+        final n = _node(req['h']);
+        if (n is! dom.Element) return <String, String>{};
+        return n.attributes.map((k, v) => MapEntry(k.toString(), v));
+      case 'html':
+        final n = _node(req['h']);
+        if (n is! dom.Element) return '';
+        return n.innerHtml;
+      case 'outer':
+        final n = _node(req['h']);
+        if (n is! dom.Element) return '';
+        return n.outerHtml;
+      case 'children':
+        final n = _node(req['h']);
+        if (n is! dom.Element) return const <int>[];
+        return n.children.map((e) => _store(e)).toList();
+      case 'class':
+        final n = _node(req['h']);
+        if (n is! dom.Element) return const <String>[];
+        return (n.attributes['class'] ?? '').split(RegExp(r'\s+'))
+          ..removeWhere((e) => e.isEmpty);
+      case 'id':
+        final n = _node(req['h']);
+        return n is dom.Element ? n.id : '';
+      case 'name':
+        final n = _node(req['h']);
+        return n is dom.Element ? n.localName : '';
+      case 'parent':
+        final n = _node(req['h']);
+        final p = n?.parent;
+        return p == null ? -1 : _store(p);
+      case 'prev':
+        final n = _node(req['h']);
+        if (n is! dom.Element) return -1;
+        final p = n.previousElementSibling;
+        return p == null ? -1 : _store(p);
+      case 'next':
+        final n = _node(req['h']);
+        if (n is! dom.Element) return -1;
+        final p = n.nextElementSibling;
+        return p == null ? -1 : _store(p);
+      case 'dispose':
+        _nodes.clear();
+        return true;
+      case 'cookie.set':
+        final url = req['url'] as String? ?? '';
+        final host = Uri.tryParse(url)?.host ?? url;
+        final jar = _cookies.putIfAbsent(host, () => {});
+        for (final c in (req['cookies'] as List? ?? const [])) {
+          if (c is Map && c['name'] != null) {
+            jar['${c['name']}'] = '${c['value']}';
+          }
+        }
+        return true;
+      case 'cookie.get':
+        final host = Uri.tryParse(req['url'] as String? ?? '')?.host ?? '';
+        return (_cookies[host] ?? const <String, String>{})
+            .entries
+            .map((e) => {'name': e.key, 'value': e.value, 'domain': host})
+            .toList();
+      case 'cookie.clear':
+        _cookies.remove(Uri.tryParse(req['url'] as String? ?? '')?.host ?? '');
+        return true;
+      case 'b64.encode':
+        return base64Encode(utf8.encode('${req['s']}'));
+      case 'b64.decode':
+        return utf8.decode(base64Decode('${req['s']}'), allowMalformed: true);
+      case 'utf8.encode':
+        return utf8.encode('${req['s']}');
+      case 'utf8.decode':
+        return utf8.decode(_bytes(req['s']), allowMalformed: true);
+      case 'hex.encode':
+        return _bytes(req['s']).map((b) => b.toRadixString(16).padLeft(2, '0')).join();
+      case 'hash':
+        final alg = (req['alg'] as String?) ?? 'md5';
+        final bytes = utf8.encode('${req['s']}');
+        final d = switch (alg) {
+          'sha1' => crypto.sha1.convert(bytes),
+          'sha256' => crypto.sha256.convert(bytes),
+          'sha512' => crypto.sha512.convert(bytes),
+          _ => crypto.md5.convert(bytes),
+        };
+        return d.toString();
+      case 'log':
+        debugPrint('[js:$sourceKey] ${req['msg']}');
+        onLog?.call('${req['msg']}');
+        return null;
+      case 'ui.msg':
+        debugPrint('[js-ui:$sourceKey] ${req['msg']}');
+        return null;
+      case 'ui.url':
+        return null;
+      case 'uuid':
+        return '${DateTime.now().microsecondsSinceEpoch}-${_seq++}';
+      case 'data.get':
+        return _data[req['key']];
+      case 'data.set':
+        _data['${req['key']}'] = req['value'];
+        return null;
+      case 'data.del':
+        _data.remove(req['key']);
+        return null;
+      case 'setting.get':
+        return _data['setting:${req['key']}'];
+      default:
+        debugPrint('[js:$sourceKey] 未实现的调用: $op');
+        return null;
+    }
+  }
+
+  Future<dynamic> _http(Map<String, dynamic> req, {bool wantBytes = false}) async {
+    final method = ((req['method'] as String?) ?? 'GET').toUpperCase();
+    final urlStr = req['url'] as String? ?? '';
+    final headers = <String, String>{};
+    final rawHeaders = req['headers'];
+    if (rawHeaders is Map) {
+      rawHeaders.forEach((k, v) {
+        if (v != null) headers['$k'] = '$v';
+      });
+    }
+    headers.putIfAbsent('User-Agent', () => _ua);
+
+    final host = Uri.tryParse(urlStr)?.host ?? '';
+    final jar = _cookies[host];
+    if (jar != null && jar.isNotEmpty) {
+      headers['Cookie'] = jar.entries.map((e) => '${e.key}=${e.value}').join('; ');
+    }
+
+    Uint8List? body;
+    final data = req['data'];
+    if (data is String) {
+      body = Uint8List.fromList(utf8.encode(data));
+    } else if (data is List) {
+      body = Uint8List.fromList(data.map((e) => (e as num).toInt()).toList());
+    }
+
+    final uri = Uri.parse(urlStr);
+    final http.Response res;
+    try {
+      res = await _client
+          .send(http.Request(method, uri)
+            ..headers.addAll(headers)
+            ..bodyBytes = body ?? Uint8List(0))
+          .then(http.Response.fromStream)
+          .timeout(const Duration(seconds: 25));
+    } catch (e) {
+      throw '网络请求失败: $e';
+    }
+
+    // 保存响应里的 Set-Cookie
+    final setCookie = res.headers['set-cookie'];
+    if (setCookie != null) {
+      final j = _cookies.putIfAbsent(host, () => {});
+      for (final part in setCookie.split(',')) {
+        final kv = part.split(';').first.split('=');
+        if (kv.length >= 2) j[kv[0].trim()] = kv.sublist(1).join('=').trim();
+      }
+    }
+
+    final respHeaders = <String, String>{};
+    res.headers.forEach((k, v) => respHeaders[k] = v);
+
+    if (wantBytes) {
+      return {
+        'status': res.statusCode,
+        'headers': respHeaders,
+        'body': res.bodyBytes,
+      };
+    }
+    return {
+      'status': res.statusCode,
+      'headers': respHeaders,
+      'body': _decodeText(res),
+    };
+  }
+
+  String _decodeText(http.Response res) {
+    final ct = res.headers['content-type'] ?? '';
+    final m = RegExp(r'charset=([\w-]+)').firstMatch(ct);
+    final charset = m?.group(1)?.toLowerCase();
+    if (charset != null && charset != 'utf-8' && charset != 'utf8') {
+      try {
+        return latin1.decode(res.bodyBytes);
+      } catch (_) {}
+    }
+    return utf8.decode(res.bodyBytes, allowMalformed: true);
+  }
+
+  int _store(dom.Node? n) {
+    if (n == null) return -1;
+    final id = _seq++;
+    _nodes[id] = n;
+    return id;
+  }
+
+  dom.Node? _node(dynamic h) => h is int ? _nodes[h] : null;
+
+  Uint8List _bytes(dynamic v) {
+    if (v is Uint8List) return v;
+    if (v is List) return Uint8List.fromList(v.map((e) => (e as num).toInt()).toList());
+    if (v is String) return Uint8List.fromList(utf8.encode(v));
+    return Uint8List(0);
+  }
+
+  void dispose() {
+    _client.close();
+    _nodes.clear();
+  }
+}
