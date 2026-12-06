@@ -1,0 +1,27 @@
+# Flutter
+.dart_tool/
+.packages
+.pub-cache/
+.pub/
+build/
+*.iml
+.flutter-plugins
+.flutter-plugins-dependencies
+.metadata
+
+# 生成物（M0 阶段 ios/ 由 CI 生成，不提交）
+# 注意：等 M0 验证通过后，应把 ios/ 提交进仓库并把下面这行删掉
+/ios/
+
+# IDE
+.idea/
+.vscode/
+*.swp
+
+# 系统
+.DS_Store
+Thumbs.db
+
+# 产物
+*.ipa
+Payload/
