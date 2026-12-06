@@ -167,28 +167,78 @@ class SourceRepos extends ChangeNotifier {
     }
   }
 
-  /// 下载脚本到本地。M2 的运行时从这里读。
-  Future<void> install(RemoteSource s) async {
+  /// 下载脚本到本地。返回是否成功。
+  Future<bool> install(RemoteSource s) async {
     final target = s.resolveUrl();
     if (target == null) {
       _error = '这个源没给下载地址';
       notifyListeners();
-      return;
+      return false;
     }
     try {
       final res = await http
-          .get(Uri.parse(target), headers: {'User-Agent': 'Shiori/0.3'})
+          .get(Uri.parse(target), headers: {'User-Agent': 'Shiori/0.4'})
           .timeout(const Duration(seconds: 30));
       if (res.statusCode >= 400) throw Exception('HTTP ${res.statusCode}');
+      final text = utf8.decode(res.bodyBytes, allowMalformed: true);
+      if (text.trim().isEmpty) throw Exception('下载到的内容是空的');
+      if (!text.contains('ComicSource')) throw Exception('内容不像 Venera 源');
       final f = await _scriptFile(s.key);
-      await f.writeAsString(utf8.decode(res.bodyBytes));
+      await f.writeAsString(text);
+      // 立刻回读一次，确认真的落盘了（iOS 上写失败常常是静默的）
+      final back = await f.readAsString();
+      if (back.length != text.length) throw Exception('写入校验失败');
       _installed[s.key] = s;
       await _persistInstalled();
       _error = null;
+      notifyListeners();
+      return true;
     } catch (e) {
       _error = '安装失败：$e';
     }
     notifyListeners();
+    return false;
+  }
+
+  /// 脚本是否已落盘、有多大。null 表示缺失。
+  Future<int?> scriptSize(String key) async {
+    try {
+      final f = await _scriptFile(key);
+      if (!await f.exists()) return null;
+      return await f.length();
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// 脚本的绝对路径，出错时展示给用户，方便排查。
+  Future<String> scriptPath(String key) async {
+    try {
+      return (await _scriptFile(key)).path;
+    } catch (e) {
+      return '（无法获取路径：$e）';
+    }
+  }
+
+  /// 直接写入一段脚本（粘贴导入，绕开网络）。
+  Future<bool> importScript(String key, String name, String script) async {
+    try {
+      final f = await _scriptFile(key);
+      await f.writeAsString(script);
+      _installed[key] = RemoteSource(
+        name: name,
+        key: key,
+        version: 'local',
+        repoUrl: '',
+      );
+      await _persistInstalled();
+      notifyListeners();
+      return true;
+    } catch (e) {
+      _error = '导入失败：$e';
+      notifyListeners();
+      return false;
+    }
   }
 
   Future<void> uninstall(String key) async {
