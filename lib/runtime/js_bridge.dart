@@ -48,20 +48,13 @@ class JsBridge {
         final doc = html_parser.parse((req['html'] as String?) ?? '');
         return _store(doc);
       case 'qs':
-        final n = _node(req['h']);
-        if (n is! dom.Element) return -1;
-        return _store(n.querySelector(req['sel'] as String));
+        return _store(_selectOne(_node(req['h']), req['sel'] as String));
       case 'qsa':
-        final n = _node(req['h']);
-        if (n is! dom.Element) return const <int>[];
-        return n
-            .querySelectorAll(req['sel'] as String)
+        return _selectAll(_node(req['h']), req['sel'] as String)
             .map((e) => _store(e))
             .toList();
       case 'byid':
-        final n = _node(req['h']);
-        if (n is! dom.Element) return -1;
-        return _store(n.querySelector('#${req['id']}'));
+        return _store(_selectOne(_node(req['h']), '#${req['id']}'));
       case 'text':
         return _node(req['h'])?.text ?? '';
       case 'attrs':
@@ -77,9 +70,7 @@ class JsBridge {
         if (n is! dom.Element) return '';
         return n.outerHtml;
       case 'children':
-        final n = _node(req['h']);
-        if (n is! dom.Element) return const <int>[];
-        return n.children.map((e) => _store(e)).toList();
+        return _childElements(_node(req['h'])).map((e) => _store(e)).toList();
       case 'class':
         final n = _node(req['h']);
         if (n is! dom.Element) return const <String>[];
@@ -260,6 +251,26 @@ class JsBridge {
   }
 
   dom.Node? _node(dynamic h) => h is int ? _nodes[h] : null;
+
+  // Document 在 package:html 里不是 Element，但一样支持选择器，
+  // 所以这里统一收口，避免每个 op 都判断一次类型。
+  dom.Element? _selectOne(dom.Node? n, String sel) {
+    if (n is dom.Document) return n.querySelector(sel);
+    if (n is dom.Element) return n.querySelector(sel);
+    return null;
+  }
+
+  List<dom.Element> _selectAll(dom.Node? n, String sel) {
+    if (n is dom.Document) return n.querySelectorAll(sel);
+    if (n is dom.Element) return n.querySelectorAll(sel);
+    return const [];
+  }
+
+  List<dom.Element> _childElements(dom.Node? n) {
+    if (n is dom.Element) return n.children;
+    if (n is dom.Document) return n.nodes.whereType<dom.Element>().toList();
+    return const [];
+  }
 
   Uint8List _bytes(dynamic v) {
     if (v is Uint8List) return v;
