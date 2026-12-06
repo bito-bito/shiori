@@ -57,7 +57,8 @@ class JsSource implements Source {
       script = await SourceRepos.instance.scriptOf(key) ?? '';
     }
     if (script.isEmpty) {
-      throw SourceException('脚本缺失或未下载');
+      final path = await SourceRepos.instance.scriptPath(key);
+      throw SourceException('脚本缺失（$path）');
     }
     final m = _classRe.firstMatch(script);
     if (m == null) {
