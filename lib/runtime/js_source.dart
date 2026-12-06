@@ -45,6 +45,7 @@ class JsSource implements Source {
   FlutterQjs? _engine;
   JsBridge? _bridge;
   Future<void>? _booting;
+  List<String> _searchOptions = const [];
 
   static final _classRe = RegExp(r'class\s+(\w+)\s+extends\s+ComicSource');
 
@@ -91,6 +92,40 @@ $script
 }).call();
 ''');
 
+    // 1) 先把 settings 默认值灌进桥接层，否则源里的 loadSetting 全是 undefined
+    try {
+      bridge.seedSettings(engine.evaluate('globalThis.__src.settings'));
+    } catch (e) {
+      debugPrint('[js:$key] 读取 settings 失败: $e');
+    }
+
+    // 2) 调用源自己的 init（可能是 async，比如刷新可用域名）
+    try {
+      final initRes = engine.evaluate(
+          'globalThis.__src.init ? globalThis.__src.init() : 0');
+      if (initRes is Future) await initRes;
+    } catch (e) {
+      debugPrint('[js:$key] init 失败: $e');
+    }
+
+    // 3) 记下搜索选项的默认值：源普遍直接读 options[0]，传空数组会拿出 undefined
+    try {
+      final opts = engine.evaluate('''(() => {
+        const s = globalThis.__src.search;
+        if (!s || !s.optionList) return [];
+        return s.optionList.map(g => {
+          if (g.default !== undefined && g.default !== null) return String(g.default);
+          const first = (g.options && g.options[0]) || "";
+          return String(first).split("-")[0];
+        });
+      })()''');
+      if (opts is List) {
+        _searchOptions = opts.map((e) => '$e').toList();
+      }
+    } catch (e) {
+      debugPrint('[js:$key] 读取搜索选项失败: $e');
+    }
+
     _engine = engine;
     _bridge = bridge;
   }
@@ -124,7 +159,8 @@ $script
 
   @override
   Future<List<SearchItem>> search(String keyword, {int page = 1}) async {
-    final res = await _call('globalThis.__src.search.load', [keyword, <String>[], page]);
+    final res = await _call(
+        'globalThis.__src.search.load', [keyword, _searchOptions, page]);
     final map = _asMap(res);
     final comics = (map?['comics'] as List?) ?? const [];
     return comics.map((e) {
