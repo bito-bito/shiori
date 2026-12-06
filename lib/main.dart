@@ -7,5 +7,6 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await SourceRegistry.instance.load();
   await ShelfStore.instance.load();
+  await HistoryStore.instance.load();
   runApp(const ShioriApp());
 }

@@ -85,11 +85,14 @@ class _DetailPageState extends State<DetailPage> {
       animation: shelf,
       builder: (context, _) {
         final inShelf = shelf.contains(item.uid);
+        final inFav = shelf.items
+            .firstWhere((e) => e.uid == item.uid, orElse: () => item)
+            .favorite;
         return ListView.builder(
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
           itemCount: d.chapters.length + 2,
           itemBuilder: (context, i) {
-            if (i == 0) return _header(t, d, inShelf, item);
+            if (i == 0) return _header(t, d, inShelf, inFav, item);
             if (i == 1) {
               return Padding(
                 padding: const EdgeInsets.fromLTRB(4, 22, 4, 8),
@@ -112,13 +115,27 @@ class _DetailPageState extends State<DetailPage> {
               subtitle: c.group == null ? null : Text(c.group!,
                   maxLines: 1, overflow: TextOverflow.ellipsis),
               trailing: const Icon(Icons.chevron_right, size: 18),
-              onTap: () => Navigator.of(context).push(MaterialPageRoute(
-                builder: (_) => ReaderPage(
+              onTap: () {
+                // 记历史；已在书架的顺便更新「读到第几话」
+                HistoryStore.instance.record(HistoryItem(
                   sourceKey: d.sourceKey,
-                  detailId: d.id,
-                  chapter: c,
-                ),
-              )),
+                  id: d.id,
+                  title: d.title,
+                  cover: d.cover,
+                  chapterId: c.id,
+                  chapterTitle: c.title,
+                ));
+                if (ShelfStore.instance.contains(item.uid)) {
+                  ShelfStore.instance.setLastChapter(item.uid, c.title);
+                }
+                Navigator.of(context).push(MaterialPageRoute(
+                  builder: (_) => ReaderPage(
+                    sourceKey: d.sourceKey,
+                    detailId: d.id,
+                    chapter: c,
+                  ),
+                ));
+              },
             );
           },
         );
@@ -126,7 +143,7 @@ class _DetailPageState extends State<DetailPage> {
     );
   }
 
-  Widget _header(ThemeData t, WorkDetail d, bool inShelf, ShelfItem item) {
+  Widget _header(ThemeData t, WorkDetail d, bool inShelf, bool inFav, ShelfItem item) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -169,10 +186,24 @@ class _DetailPageState extends State<DetailPage> {
                     ],
                   ),
                   const SizedBox(height: 12),
-                  FilledButton.tonalIcon(
-                    onPressed: () => ShelfStore.instance.toggle(item),
-                    icon: Icon(inShelf ? Icons.check : Icons.add, size: 18),
-                    label: Text(inShelf ? '已在书架' : '加入书架'),
+                  Row(
+                    children: [
+                      FilledButton.tonalIcon(
+                        onPressed: () => ShelfStore.instance.toggle(item),
+                        icon: Icon(inShelf ? Icons.check : Icons.add, size: 18),
+                        label: Text(inShelf ? '已在书架' : '加入书架'),
+                      ),
+                      const SizedBox(width: 6),
+                      if (inShelf)
+                        IconButton(
+                          tooltip: inFav ? '取消收藏' : '收藏',
+                          onPressed: () => ShelfStore.instance.toggleFavorite(item.uid),
+                          icon: Icon(
+                            inFav ? Icons.star : Icons.star_border,
+                            color: inFav ? const Color(0xFFE8C46A) : null,
+                          ),
+                        ),
+                    ],
                   ),
                 ],
               ),

@@ -100,6 +100,7 @@ class ShelfItem {
     this.author,
     this.addedAt,
     this.lastChapter,
+    this.favorite = false,
   });
 
   final String sourceKey;
@@ -109,6 +110,7 @@ class ShelfItem {
   final String? author;
   final DateTime? addedAt;
   final String? lastChapter;
+  final bool favorite;
 
   String get uid => '$sourceKey::$id';
 
@@ -120,6 +122,7 @@ class ShelfItem {
         'author': author,
         'addedAt': (addedAt ?? DateTime.now()).toIso8601String(),
         'lastChapter': lastChapter,
+        'favorite': favorite,
       };
 
   factory ShelfItem.fromJson(Map<String, dynamic> j) => ShelfItem(
@@ -130,5 +133,49 @@ class ShelfItem {
         author: j['author'] as String?,
         addedAt: DateTime.tryParse(j['addedAt'] as String? ?? ''),
         lastChapter: j['lastChapter'] as String?,
+        favorite: j['favorite'] as bool? ?? false,
+      );
+}
+
+/// 阅读记录。按「作品」聚合，同一作品只留最近一条。
+class HistoryItem {
+  HistoryItem({
+    required this.sourceKey,
+    required this.id,
+    required this.title,
+    this.cover,
+    this.chapterId,
+    this.chapterTitle,
+    DateTime? readAt,
+  }) : readAt = readAt ?? DateTime.now();
+
+  final String sourceKey;
+  final String id;
+  final String title;
+  final String? cover;
+  final String? chapterId;
+  final String? chapterTitle;
+  final DateTime readAt;
+
+  String get uid => '$sourceKey::$id';
+
+  Map<String, dynamic> toJson() => {
+        'sourceKey': sourceKey,
+        'id': id,
+        'title': title,
+        'cover': cover,
+        'chapterId': chapterId,
+        'chapterTitle': chapterTitle,
+        'readAt': readAt.toIso8601String(),
+      };
+
+  factory HistoryItem.fromJson(Map<String, dynamic> j) => HistoryItem(
+        sourceKey: j['sourceKey'] as String,
+        id: j['id'] as String,
+        title: j['title'] as String,
+        cover: j['cover'] as String?,
+        chapterId: j['chapterId'] as String?,
+        chapterTitle: j['chapterTitle'] as String?,
+        readAt: DateTime.tryParse(j['readAt'] as String? ?? '') ?? DateTime.now(),
       );
 }

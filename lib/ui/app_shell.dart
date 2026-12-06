@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'pages/history_page.dart';
 import 'pages/search_page.dart';
 import 'pages/shelf_page.dart';
 import 'pages/sources_page.dart';
@@ -32,9 +33,14 @@ class AppShell extends StatefulWidget {
 }
 
 class _AppShellState extends State<AppShell> {
-  int _index = 1; // 默认落在「发现」
+  int _index = 2; // 默认落在「发现」
 
-  static const _pages = [ShelfPage(), SearchPage(), SourcesPage()];
+  static const _pages = [
+    ShelfPage(),
+    HistoryPage(),
+    SearchPage(),
+    SourcesPage(),
+  ];
 
   @override
   Widget build(BuildContext context) {
@@ -48,6 +54,11 @@ class _AppShellState extends State<AppShell> {
             icon: Icon(Icons.collections_bookmark_outlined),
             selectedIcon: Icon(Icons.collections_bookmark),
             label: '书架',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.history_outlined),
+            selectedIcon: Icon(Icons.history),
+            label: '历史',
           ),
           NavigationDestination(
             icon: Icon(Icons.search_outlined),

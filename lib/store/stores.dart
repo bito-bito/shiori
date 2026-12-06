@@ -85,6 +85,95 @@ class ShelfStore extends ChangeNotifier {
     }
   }
 
+  /// 收藏（星标）。与「在书架上」是两件事：先上架，再可标星。
+  Future<void> toggleFavorite(String uid) async {
+    final i = _items.indexWhere((e) => e.uid == uid);
+    if (i < 0) return;
+    final old = _items[i];
+    _items[i] = ShelfItem(
+      sourceKey: old.sourceKey,
+      id: old.id,
+      title: old.title,
+      cover: old.cover,
+      author: old.author,
+      addedAt: old.addedAt,
+      lastChapter: old.lastChapter,
+      favorite: !old.favorite,
+    );
+    notifyListeners();
+    await _persist();
+  }
+
+  Future<void> setLastChapter(String uid, String chapterTitle) async {
+    final i = _items.indexWhere((e) => e.uid == uid);
+    if (i < 0) return;
+    final old = _items[i];
+    _items[i] = ShelfItem(
+      sourceKey: old.sourceKey,
+      id: old.id,
+      title: old.title,
+      cover: old.cover,
+      author: old.author,
+      addedAt: old.addedAt,
+      lastChapter: chapterTitle,
+      favorite: old.favorite,
+    );
+    notifyListeners();
+    await _persist();
+  }
+
+  Future<void> _persist() async {
+    await _store.writeList([for (final e in _items) e.toJson()]);
+  }
+}
+
+/// 阅读历史：同一作品只保留一条，按时间倒序，上限 300 条。
+class HistoryStore extends ChangeNotifier {
+  HistoryStore._();
+
+  static final HistoryStore instance = HistoryStore._();
+
+  static const _max = 300;
+
+  final _store = JsonStore('history.json');
+  final List<HistoryItem> _items = [];
+  bool _loaded = false;
+
+  List<HistoryItem> get items => List.unmodifiable(_items);
+  bool get loaded => _loaded;
+  bool get isEmpty => _items.isEmpty;
+
+  Future<void> load() async {
+    final rows = await _store.readList();
+    _items
+      ..clear()
+      ..addAll(rows.map(HistoryItem.fromJson));
+    _items.sort((a, b) => b.readAt.compareTo(a.readAt));
+    _loaded = true;
+    notifyListeners();
+  }
+
+  /// 记录一次阅读。同一作品会移到最前并更新时间。
+  Future<void> record(HistoryItem item) async {
+    _items.removeWhere((e) => e.uid == item.uid);
+    _items.insert(0, item);
+    if (_items.length > _max) _items.removeRange(_max, _items.length);
+    notifyListeners();
+    await _persist();
+  }
+
+  Future<void> remove(String uid) async {
+    _items.removeWhere((e) => e.uid == uid);
+    notifyListeners();
+    await _persist();
+  }
+
+  Future<void> clear() async {
+    _items.clear();
+    notifyListeners();
+    await _persist();
+  }
+
   Future<void> _persist() async {
     await _store.writeList([for (final e in _items) e.toJson()]);
   }
