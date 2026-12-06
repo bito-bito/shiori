@@ -43,6 +43,11 @@ class _SourcesPageState extends State<SourcesPage> {
                       icon: const Icon(Icons.add_link, size: 16),
                       label: const Text('仓库'),
                     ),
+                    TextButton.icon(
+                      onPressed: _pasteScriptDialog,
+                      icon: const Icon(Icons.content_paste, size: 16),
+                      label: const Text('粘贴'),
+                    ),
                   ],
                 ),
                 if (repos.error != null)
@@ -137,12 +142,33 @@ class _SourcesPageState extends State<SourcesPage> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(s.name, style: t.textTheme.titleSmall),
-                Text('v${s.version} · 脚本已缓存，等待 JS 引擎',
-                    style: t.textTheme.bodySmall?.copyWith(
-                      color: t.colorScheme.onSurfaceVariant)),
+                FutureBuilder<int?>(
+                  future: SourceRepos.instance.scriptSize(s.key),
+                  builder: (context, snap) {
+                    final size = snap.data;
+                    final ok = size != null;
+                    return Text(
+                      'v${s.version} · ${ok ? "✓ 已缓存 ${(size / 1024).toStringAsFixed(1)} KB" : "⚠ 脚本缺失"}',
+                      style: t.textTheme.bodySmall?.copyWith(
+                        color: ok
+                            ? t.colorScheme.onSurfaceVariant
+                            : t.colorScheme.error,
+                      ),
+                    );
+                  },
+                ),
               ],
             ),
           ),
+          if (s.repoUrl.isNotEmpty)
+            IconButton(
+              tooltip: '重新下载',
+              icon: const Icon(Icons.refresh, size: 18),
+              onPressed: () async {
+                final ok = await SourceRepos.instance.install(s);
+                if (ok) Sources.loadInstalled();
+              },
+            ),
           IconButton(
             tooltip: '删除',
             icon: const Icon(Icons.delete_outline, size: 18),
@@ -200,7 +226,10 @@ class _SourcesPageState extends State<SourcesPage> {
                 trailing: repo.isInstalled(s.key)
                     ? Icon(Icons.check_circle, size: 18, color: t.colorScheme.primary)
                     : TextButton(
-                        onPressed: () => repo.install(s),
+                        onPressed: () async {
+                          final ok = await repo.install(s);
+                          if (ok) Sources.loadInstalled();
+                        },
                         child: const Text('安装', style: TextStyle(fontSize: 12)),
                       ),
               ),
@@ -223,6 +252,55 @@ class _SourcesPageState extends State<SourcesPage> {
             color: t.colorScheme.onSurfaceVariant, height: 1.6),
         ),
       );
+
+  /// 粘贴导入：绕过网络，直接把一段 JS 存成源。
+  Future<void> _pasteScriptDialog() async {
+    final nameCtrl = TextEditingController();
+    final scriptCtrl = TextEditingController();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('粘贴脚本导入'),
+        content: SizedBox(
+          width: 520,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: nameCtrl,
+                decoration: const InputDecoration(
+                  labelText: '源名称',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: scriptCtrl,
+                maxLines: 8,
+                minLines: 4,
+                decoration: const InputDecoration(
+                  labelText: 'JS 源码（整段粘贴）',
+                  border: OutlineInputBorder(),
+                  alignLabelWithHint: true,
+                ),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('取消')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('导入')),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    final name = nameCtrl.text.trim().isEmpty ? '本地源' : nameCtrl.text.trim();
+    final script = scriptCtrl.text;
+    if (script.trim().isEmpty) return;
+    final key = 'local_${name.hashCode.toUnsigned(32).toRadixString(16)}';
+    final done = await SourceRepos.instance.importScript(key, name, script);
+    if (done) Sources.loadInstalled();
+  }
 
   Future<void> _addRepoDialog() async {
     final ctrl = TextEditingController(
