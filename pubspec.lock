@@ -94,6 +94,15 @@ packages:
     description: flutter
     source: sdk
     version: "0.0.0"
+  flutter_qjs:
+    dependency: "direct main"
+    description:
+      path: "."
+      ref: master
+      resolved-ref: "8feae95df7fb00455df129ad7a0dfec1d0e8d8e4"
+      url: "https://github.com/wgh136/flutter_qjs.git"
+    source: git
+    version: "0.3.7"
   flutter_test:
     dependency: "direct dev"
     description: flutter

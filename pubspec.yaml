@@ -12,6 +12,10 @@ dependencies:
   html: ^0.15.7
   http: ^1.6.0
   path_provider: ^2.1.6
+  flutter_qjs:
+    git:
+      url: https://github.com/wgh136/flutter_qjs.git
+      ref: master
 
 dev_dependencies:
   flutter_test:
