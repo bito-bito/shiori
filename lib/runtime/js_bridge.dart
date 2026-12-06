@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:html/dom.dart' as dom;
 import 'package:html/parser.dart' as html_parser;
 import 'package:http/http.dart' as http;
+import 'package:pointycastle/export.dart' as pc;
 
 /// JS 与 Dart 之间的通道。
 ///
@@ -28,8 +29,7 @@ class JsBridge {
   final Map<String, dynamic> _data = {};
   int _seq = 1;
 
-  dynamic call(dynamic arg) {
-    if (arg is! Map) return null;
+  dynamic call(dynamic arg) {    if (arg is! Map) return null;
     final req = arg.cast<String, dynamic>();
     final op = (req['op'] as String?) ?? '';
     switch (op) {
@@ -121,7 +121,7 @@ class JsBridge {
       case 'b64.encode':
         return base64Encode(utf8.encode('${req['s']}'));
       case 'b64.decode':
-        return utf8.decode(base64Decode('${req['s']}'), allowMalformed: true);
+        return base64Decode('${req['s']}');
       case 'utf8.encode':
         return utf8.encode('${req['s']}');
       case 'utf8.decode':
@@ -129,15 +129,19 @@ class JsBridge {
       case 'hex.encode':
         return _bytes(req['s']).map((b) => b.toRadixString(16).padLeft(2, '0')).join();
       case 'hash':
+        // 注意：Venera 的 Convert.md5 返回的是原始字节，不是 hex 字符串。
+        // 源里普遍这样用：hexEncode(md5(encodeUtf8(secret)))，语义错了整个解密就废了。
         final alg = (req['alg'] as String?) ?? 'md5';
-        final bytes = utf8.encode('${req['s']}');
+        final bytes = _bytes(req['s']);
         final d = switch (alg) {
           'sha1' => crypto.sha1.convert(bytes),
           'sha256' => crypto.sha256.convert(bytes),
           'sha512' => crypto.sha512.convert(bytes),
           _ => crypto.md5.convert(bytes),
         };
-        return d.toString();
+        return Uint8List.fromList(d.bytes);
+      case 'aes.decrypt':
+        return _aesDecrypt(req);
       case 'log':
         debugPrint('[js:$sourceKey] ${req['msg']}');
         onLog?.call('${req['msg']}');
@@ -277,6 +281,45 @@ class JsBridge {
     if (v is List) return Uint8List.fromList(v.map((e) => (e as num).toInt()).toList());
     if (v is String) return Uint8List.fromList(utf8.encode(v));
     return Uint8List(0);
+  }
+
+  /// 把源声明的 settings 默认值灌进来，源的 loadSetting 才有东西可用。
+  /// 不做这一步，`loadSetting('apiDomain')` 会返回 undefined，
+  /// 有些源拿它拼域名就会直接崩。
+  void seedSettings(dynamic settings) {
+    if (settings is! Map) return;
+    settings.forEach((k, v) {
+      if (v is Map && v.containsKey('default')) {
+        _data['setting:$k'] = v['default'];
+      }
+    });
+  }
+
+  /// AES 解密（ECB / CBC / CFB / OFB）。不少站点把接口数据整段加密，
+  /// 源依赖 Convert.decryptAes* 来还原，缺了它整个源就崩在 init 里。
+  Uint8List _aesDecrypt(Map<String, dynamic> req) {
+    final mode = (req['mode'] as String?) ?? 'ecb';
+    final key = _bytes(req['key']);
+    final data = _bytes(req['value']);
+    final iv = _bytes(req['iv']);
+
+    pc.BlockCipher engine = pc.AESEngine();
+    pc.CipherParameters params;
+    if (mode == 'cbc') {
+      engine = pc.CBCBlockCipher(engine);
+      params = pc.ParametersWithIV(pc.KeyParameter(key), iv);
+    } else if (mode == 'cfb') {
+      engine = pc.CFBBlockCipher(engine, 128);
+      params = pc.ParametersWithIV(pc.KeyParameter(key), iv);
+    } else if (mode == 'ofb') {
+      engine = pc.OFBBlockCipher(engine, 128);
+      params = pc.ParametersWithIV(pc.KeyParameter(key), iv);
+    } else {
+      params = pc.KeyParameter(key);
+    }
+    final cipher = pc.PaddedBlockCipherImpl(pc.PKCS7Padding(), engine);
+    cipher.init(false, pc.PaddedBlockCipherParameters(params, null));
+    return Uint8List.fromList(cipher.process(data));
   }
 
   void dispose() {
