@@ -4,6 +4,7 @@ import 'package:fast_gbk/fast_gbk.dart';
 import 'package:http/http.dart' as http;
 
 import '../../core/net_config.dart';
+import '../cookies.dart';
 import 'analyze_url.dart';
 
 /// 书源请求：走应用的 NetConfig（代理/超时统一），而不是自己再建一个客户端。
@@ -16,7 +17,10 @@ class SourceHttp {
       'Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) '
       'Chrome/120.0.0.0 Mobile Safari/537.36';
 
-  Future<SourceResponse> fetch(AnalyzeRequest req) async {
+  Future<SourceResponse> fetch(
+    AnalyzeRequest req, {
+    String sourceKey = '',
+  }) async {
     final url = req.url.trim();
     if (url.isEmpty ||
         !(url.startsWith('http://') || url.startsWith('https://'))) {
@@ -52,10 +56,36 @@ class SourceHttp {
         request.body = jsonEncode(body);
       }
 
+      // 附带 Cookie：自动收集的 + 用户手动粘贴的
+      final uri = Uri.parse(url);
+      final cookieHeader =
+          LegadoCookieStore.instance.headerFor(sourceKey, uri);
+      if (cookieHeader.isNotEmpty) {
+        final existingKey = request.headers.keys.firstWhere(
+          (k) => k.toLowerCase() == 'cookie',
+          orElse: () => '',
+        );
+        if (existingKey.isEmpty) {
+          request.headers['Cookie'] = cookieHeader;
+        } else {
+          request.headers[existingKey] =
+              '${request.headers[existingKey]}; $cookieHeader';
+        }
+      }
+
       final streamed =
           await client.send(request).timeout(NetConfig.instance.timeout);
       final res =
           await http.Response.fromStream(streamed).timeout(NetConfig.instance.timeout);
+      final setCookie = res.headers['set-cookie'];
+      if (setCookie != null && sourceKey.isNotEmpty) {
+        try {
+          await LegadoCookieStore.instance
+              .saveFromResponse(sourceKey, uri, setCookie);
+        } catch (_) {
+          // Cookie 持久化失败不应影响正文请求本身
+        }
+      }
       final bytes = res.bodyBytes;
       final ctype = (res.headers['content-type'] ?? '').toLowerCase();
 

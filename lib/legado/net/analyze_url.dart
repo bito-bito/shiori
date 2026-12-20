@@ -183,7 +183,7 @@ class AnalyzeUrl {
             headers: _parseHeader(source.header),
           )
         : build(source, template, key: key, page: page);
-    return SourceHttp.instance.fetch(req);
+    return SourceHttp.instance.fetch(req, sourceKey: source.bookSourceUrl);
   }
 
   /// Make a Legado-style URL safe for Dio / Uri.parse.

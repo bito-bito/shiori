@@ -188,6 +188,7 @@ class SearchPrefsStore extends ChangeNotifier {
   final _store = JsonStore('search_prefs.json');
 
   String _scope = 'aggregate';
+  String _mediaType = 'all'; // all | comic | novel
   bool _selectionInitialized = false;
   final Set<String> _sources = <String>{};
   final List<String> _history = <String>[];
@@ -195,6 +196,7 @@ class SearchPrefsStore extends ChangeNotifier {
 
   bool get loaded => _loaded;
   String get scope => _scope;
+  String get mediaType => _mediaType;
 
   /// 用户是否已经有过一次明确的源选择（没有的话首次进页面默认全选）。
   bool get selectionInitialized => _selectionInitialized;
@@ -206,6 +208,7 @@ class SearchPrefsStore extends ChangeNotifier {
     if (rows.isNotEmpty) {
       final r = rows.first;
       _scope = (r['scope'] as String?) ?? 'aggregate';
+      _mediaType = (r['mediaType'] as String?) ?? 'all';
       _selectionInitialized = r['selectionInitialized'] == true;
       _sources
         ..clear()
@@ -221,11 +224,19 @@ class SearchPrefsStore extends ChangeNotifier {
   Future<void> _persist() => _store.writeList([
         {
           'scope': _scope,
+          'mediaType': _mediaType,
           'selectionInitialized': _selectionInitialized,
           'sources': _sources.toList(),
           'history': _history,
         }
       ]);
+
+  Future<void> setMediaType(String type) async {
+    if (_mediaType == type) return;
+    _mediaType = type;
+    notifyListeners();
+    await _persist();
+  }
 
   Future<void> setScope(String scope) async {
     if (_scope == scope) return;

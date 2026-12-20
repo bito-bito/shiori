@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
+import '../../legado/cookies.dart';
 import '../../legado/store.dart';
 import '../../sources/registry.dart';
 import '../../store/stores.dart';
@@ -130,6 +132,8 @@ class _LegadoSourcesPageState extends State<LegadoSourcesPage> {
     final sub = [
       if (group.isNotEmpty) group,
       if (s.bookSourceUrl.isNotEmpty) s.bookSourceUrl,
+      if (LegadoCookieStore.instance.hasManualCookie(s.bookSourceUrl))
+        '已设 Cookie',
     ].join(' · ');
     return ListTile(
       title: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis),
@@ -150,14 +154,119 @@ class _LegadoSourcesPageState extends State<LegadoSourcesPage> {
               if (mounted) setState(() {});
             },
           ),
-          IconButton(
-            tooltip: '删除',
-            icon: const Icon(Icons.delete_outline),
-            onPressed: () => _delete(rec),
+          PopupMenuButton<String>(
+            tooltip: '更多',
+            icon: const Icon(Icons.more_vert, size: 20),
+            onSelected: (v) {
+              if (v == 'cookie') {
+                _cookieDialog(rec);
+              } else if (v == 'clear') {
+                LegadoCookieStore.instance
+                    .clearManualCookie(rec.source.bookSourceUrl);
+                if (mounted) setState(() {});
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(content: Text('已清除该源的手动 Cookie')),
+                );
+              } else if (v == 'delete') {
+                _delete(rec);
+              }
+            },
+            itemBuilder: (ctx) => [
+              const PopupMenuItem(value: 'cookie', child: Text('设置 Cookie')),
+              if (LegadoCookieStore.instance
+                  .hasManualCookie(rec.source.bookSourceUrl))
+                const PopupMenuItem(value: 'clear', child: Text('清除 Cookie')),
+              const PopupMenuItem(value: 'delete', child: Text('删除书源')),
+            ],
           ),
         ],
       ),
     );
+  }
+
+  Future<void> _cookieDialog(LegadoRecord rec) async {
+    final t = Theme.of(context);
+    final loginUrl = (rec.raw['loginUrl'] ?? '').toString().trim();
+    final current =
+        LegadoCookieStore.instance.manualCookie(rec.source.bookSourceUrl);
+    final ctrl = TextEditingController(text: current);
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('设置 Cookie'),
+        content: SizedBox(
+          width: 420,
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '只对「${rec.source.bookSourceName.isEmpty ? rec.source.bookSourceUrl : rec.source.bookSourceName}」生效。'
+                  '登录后把浏览器里的 Cookie 请求头整段贴过来，例如 a=b; c=d',
+                  style: t.textTheme.bodySmall
+                      ?.copyWith(color: t.colorScheme.onSurfaceVariant),
+                ),
+                if (loginUrl.isNotEmpty) ...[
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          loginUrl,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: t.textTheme.bodySmall,
+                        ),
+                      ),
+                      IconButton(
+                        tooltip: '复制登录地址',
+                        icon: const Icon(Icons.copy, size: 16),
+                        onPressed: () {
+                          Clipboard.setData(ClipboardData(text: loginUrl));
+                          ScaffoldMessenger.of(ctx).showSnackBar(
+                            const SnackBar(content: Text('登录地址已复制')),
+                          );
+                        },
+                      ),
+                    ],
+                  ),
+                ],
+                const SizedBox(height: 10),
+                TextField(
+                  controller: ctrl,
+                  maxLines: 6,
+                  minLines: 3,
+                  decoration: const InputDecoration(
+                    hintText: 'a=b; c=d',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('取消')),
+          FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('保存')),
+        ],
+      ),
+    );
+    if (saved == true) {
+      await LegadoCookieStore.instance
+          .setManualCookie(rec.source.bookSourceUrl, ctrl.text);
+      if (mounted) {
+        setState(() {});
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Cookie 已保存')),
+        );
+      }
+    }
+    ctrl.dispose();
   }
 }
 

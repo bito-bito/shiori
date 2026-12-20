@@ -86,14 +86,47 @@ class _SearchPageState extends State<SearchPage> {
   }
 
   bool get _isLibrary => _prefs.scope == 'library';
+  bool _failuresOpen = false;
 
   // ------------------------------------------------------------ 交互
+
+  bool _mediaMatches(Source s, [String? media]) {
+    final m = media ?? _prefs.mediaType;
+    if (m == 'comic') return s.type == MediaType.comic;
+    if (m == 'novel') return s.type == MediaType.novel;
+    return true;
+  }
+
+  bool _shelfMediaOk(String sourceKey) {
+    if (_prefs.mediaType == 'all') return true;
+    final s = Sources.byKey(sourceKey);
+    return s != null && _mediaMatches(s);
+  }
+
+  void _setMediaType(String type) {
+    if (_prefs.mediaType == type) return;
+    _prefs.setMediaType(type);
+    if (_prefs.scope == 'online') {
+      final enabled = Sources.all
+          .where((s) =>
+              SourceRegistry.instance.isEnabled(s.key) && _mediaMatches(s, type))
+          .toList();
+      if (enabled.isNotEmpty) {
+        final selected = _prefs.selectedSources;
+        final keep = enabled.where((s) => selected.contains(s.key)).toList();
+        _prefs
+            .setSelectedSources({(keep.isNotEmpty ? keep.first : enabled.first).key});
+      }
+    }
+    setState(() {});
+  }
 
   void _setScope(String scope) {
     if (_prefs.scope == scope) return;
     _prefs.setScope(scope);
     final enabled = Sources.all
-        .where((s) => SourceRegistry.instance.isEnabled(s.key))
+        .where((s) =>
+            SourceRegistry.instance.isEnabled(s.key) && _mediaMatches(s))
         .toList();
     if (scope == 'online' && enabled.isNotEmpty) {
       final selected = _prefs.selectedSources;
@@ -116,7 +149,8 @@ class _SearchPageState extends State<SearchPage> {
 
   List<Source> _candidateSources() {
     final enabled = Sources.all
-        .where((s) => SourceRegistry.instance.isEnabled(s.key))
+        .where((s) =>
+            SourceRegistry.instance.isEnabled(s.key) && _mediaMatches(s))
         .toList();
     var picked =
         enabled.where((s) => _prefs.selectedSources.contains(s.key)).toList();
@@ -155,6 +189,7 @@ class _SearchPageState extends State<SearchPage> {
       _failures = <String>[];
       _shelf = <ShelfItem>[];
       _noSources = false;
+      _failuresOpen = false;
       _collapsed.clear();
     });
 
@@ -162,8 +197,9 @@ class _SearchPageState extends State<SearchPage> {
       final k = kw.toLowerCase();
       final items = ShelfStore.instance.items
           .where((e) =>
-              e.title.toLowerCase().contains(k) ||
-              (e.author ?? '').toLowerCase().contains(k))
+              _shelfMediaOk(e.sourceKey) &&
+              (e.title.toLowerCase().contains(k) ||
+                  (e.author ?? '').toLowerCase().contains(k)))
           .toList();
       if (!mounted || seq != _requestSeq) return;
       setState(() {
@@ -199,7 +235,9 @@ class _SearchPageState extends State<SearchPage> {
 
   Future<void> _openManageSources() async {
     await Navigator.of(context).push(
-      MaterialPageRoute(builder: (_) => const SearchSourcesPage()),
+      MaterialPageRoute(
+        builder: (_) => SearchSourcesPage(mediaType: _prefs.mediaType),
+      ),
     );
     if (!mounted) return;
     final enabledKeys = Sources.all
@@ -306,13 +344,30 @@ class _SearchPageState extends State<SearchPage> {
   Widget _buildConfig(ThemeData t) {
     final prefs = _prefs;
     final sources = Sources.all
-        .where((s) => SourceRegistry.instance.isEnabled(s.key))
+        .where((s) =>
+            SourceRegistry.instance.isEnabled(s.key) && _mediaMatches(s))
         .toList();
     final history = prefs.history;
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
       children: [
+        Text('搜索内容', style: t.textTheme.titleSmall),
+        const SizedBox(height: 8),
+        SizedBox(
+          width: double.infinity,
+          child: SegmentedButton<String>(
+            segments: const [
+              ButtonSegment(value: 'all', label: Text('全部')),
+              ButtonSegment(value: 'comic', label: Text('漫画')),
+              ButtonSegment(value: 'novel', label: Text('小说')),
+            ],
+            selected: {prefs.mediaType},
+            showSelectedIcon: false,
+            onSelectionChanged: (s) => _setMediaType(s.first),
+          ),
+        ),
+        const SizedBox(height: 16),
         Text('搜索于', style: t.textTheme.titleSmall),
         const SizedBox(height: 8),
         Wrap(
@@ -432,12 +487,32 @@ class _SearchPageState extends State<SearchPage> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
+                  if (sources.isEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 6, top: 2),
+                      child: Text(
+                        _prefs.mediaType == 'comic'
+                            ? '还没有启用的漫画源'
+                            : _prefs.mediaType == 'novel'
+                                ? '还没有启用的小说源'
+                                : '还没有启用的搜索源',
+                        style: t.textTheme.bodySmall?.copyWith(
+                          color: t.colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ),
                   Wrap(
                     spacing: 8,
                     runSpacing: 8,
                     children: [
                       for (final s in sources)
                         FilterChip(
+                          avatar: Icon(
+                            s.type == MediaType.comic
+                                ? Icons.photo_library_outlined
+                                : Icons.menu_book_outlined,
+                            size: 15,
+                          ),
                           label: Text(s.name),
                           selected: selected.contains(s.key),
                           showCheckmark: false,
@@ -477,7 +552,7 @@ class _SearchPageState extends State<SearchPage> {
     if (_failures.isNotEmpty) {
       children.add(Container(
         margin: const EdgeInsets.fromLTRB(16, 4, 16, 10),
-        padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+        padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
         decoration: BoxDecoration(
           color: t.colorScheme.errorContainer.withValues(alpha: .28),
           borderRadius: BorderRadius.circular(12),
@@ -485,21 +560,38 @@ class _SearchPageState extends State<SearchPage> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            for (final f in _failures.take(5))
-              Padding(
-                padding: const EdgeInsets.only(bottom: 3),
-                child: Text(
-                  f,
-                  style: t.textTheme.bodySmall
-                      ?.copyWith(color: t.colorScheme.error),
+            InkWell(
+              onTap: () => setState(() => _failuresOpen = !_failuresOpen),
+              child: Row(
+                children: [
+                  Icon(Icons.error_outline,
+                      size: 16, color: t.colorScheme.error),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      '${_failures.length} 个源失败',
+                      style: t.textTheme.bodySmall
+                          ?.copyWith(color: t.colorScheme.error),
+                    ),
+                  ),
+                  Icon(
+                    _failuresOpen ? Icons.expand_less : Icons.expand_more,
+                    size: 18,
+                    color: t.colorScheme.error,
+                  ),
+                ],
+              ),
+            ),
+            if (_failuresOpen)
+              for (final f in _failures)
+                Padding(
+                  padding: const EdgeInsets.only(top: 4),
+                  child: Text(
+                    f,
+                    style: t.textTheme.bodySmall
+                        ?.copyWith(color: t.colorScheme.error),
+                  ),
                 ),
-              ),
-            if (_failures.length > 5)
-              Text(
-                '…另有 ${_failures.length - 5} 个源失败',
-                style:
-                    t.textTheme.bodySmall?.copyWith(color: t.colorScheme.error),
-              ),
           ],
         ),
       ));
@@ -524,7 +616,14 @@ class _SearchPageState extends State<SearchPage> {
       }
     } else {
       if (_noSources) {
-        children.add(_emptyHint(t, '没有可搜索的源，点「管理搜索源」勾选'));
+        children.add(_emptyHint(
+          t,
+          _prefs.mediaType == 'comic'
+              ? '没有可搜索的漫画源，去「管理搜索源」勾选'
+              : _prefs.mediaType == 'novel'
+                  ? '没有可搜索的小说源，去「管理搜索源」勾选'
+                  : '没有可搜索的源，去「管理搜索源」勾选',
+        ));
       }
       if (_groups.isEmpty && _failures.isEmpty) {
         children.add(_emptyHint(t, '没有结果'));

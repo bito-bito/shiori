@@ -6,7 +6,10 @@ import '../../store/stores.dart';
 
 /// 管理搜索源：对应搜索页的「管理搜索源」入口。
 class SearchSourcesPage extends StatefulWidget {
-  const SearchSourcesPage({super.key});
+  const SearchSourcesPage({super.key, this.mediaType = 'all'});
+
+  /// all | comic | novel
+  final String mediaType;
 
   @override
   State<SearchSourcesPage> createState() => _SearchSourcesPageState();
@@ -16,9 +19,18 @@ class _SearchSourcesPageState extends State<SearchSourcesPage> {
   @override
   Widget build(BuildContext context) {
     final t = Theme.of(context);
-    final all = Sources.all;
+    final all = Sources.all.where((s) {
+      if (widget.mediaType == 'comic') return s.type == MediaType.comic;
+      if (widget.mediaType == 'novel') return s.type == MediaType.novel;
+      return true;
+    }).toList();
+    final suffix = widget.mediaType == 'comic'
+        ? '（漫画）'
+        : widget.mediaType == 'novel'
+            ? '（小说）'
+            : '';
     return Scaffold(
-      appBar: AppBar(title: const Text('管理搜索源')),
+      appBar: AppBar(title: Text('管理搜索源$suffix')),
       body: ListView(
         padding: const EdgeInsets.only(bottom: 24),
         children: [
