@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../../core/models.dart';
 import '../../kira/models/novel_reader_settings.dart';
-import '../../kira/pages/novel_reader/novel_reader_settings_sheet.dart';
 import '../../kira/theme/novel_reader_theme.dart';
 import '../../sources/registry.dart';
+import '../../store/stores.dart';
+import 'reader_settings_page.dart';
 
 class ReaderPage extends StatefulWidget {
   const ReaderPage({
@@ -27,12 +29,36 @@ class _ReaderPageState extends State<ReaderPage> {
   String? _error;
   bool _loading = true;
   NovelReaderSettings _novelSettings = const NovelReaderSettings();
+  final _comicPageController = PageController();
+  int _comicPageCount = 0;
 
   @override
   void initState() {
     super.initState();
     _load();
     _loadNovelSettings();
+    ReaderPrefsStore.instance.addListener(_onPrefsChanged);
+    _applySystemUi();
+  }
+
+  @override
+  void dispose() {
+    ReaderPrefsStore.instance.removeListener(_onPrefsChanged);
+    _comicPageController.dispose();
+    SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+    super.dispose();
+  }
+
+  void _onPrefsChanged() {
+    _applySystemUi();
+    if (mounted) setState(() {});
+  }
+
+  void _applySystemUi() {
+    final show = ReaderPrefsStore.instance.showStatusBar;
+    SystemChrome.setEnabledSystemUIMode(
+      show ? SystemUiMode.edgeToEdge : SystemUiMode.immersiveSticky,
+    );
   }
 
   Future<void> _loadNovelSettings() async {
@@ -45,22 +71,19 @@ class _ReaderPageState extends State<ReaderPage> {
   }
 
   Future<void> _openNovelSettings() async {
-    final brightness = MediaQuery.platformBrightnessOf(context);
-    await showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      showDragHandle: true,
-      builder: (ctx) => SafeArea(
-        child: NovelReaderSettingsSheet(
-          settings: _novelSettings,
-          systemBrightness: brightness,
-          onChanged: (s) {
-            setState(() => _novelSettings = s);
-            s.save();
-          },
-        ),
-      ),
-    );
+    await Navigator.of(context).push(MaterialPageRoute(
+      builder: (_) => NovelReaderSettingsPage(initial: _novelSettings),
+    ));
+    try {
+      final s = await NovelReaderSettings.load();
+      if (mounted) setState(() => _novelSettings = s);
+    } catch (_) {}
+  }
+
+  Future<void> _openComicSettings() async {
+    await Navigator.of(context).push(MaterialPageRoute(
+      builder: (_) => const ComicReaderSettingsPage(),
+    ));
   }
 
   Future<void> _load() async {
@@ -96,18 +119,47 @@ class _ReaderPageState extends State<ReaderPage> {
         ? NovelReaderPalette.resolve(
             _novelSettings, MediaQuery.platformBrightnessOf(context))
         : null;
+    final prefs = ReaderPrefsStore.instance;
+
+    Widget bodyContent = _loading
+        ? const Center(child: CircularProgressIndicator(strokeWidth: 2))
+        : _error != null
+            ? _errorView(base)
+            : _buildContent(base, _content!);
+
+    // 漫画夜间减光：在画面上盖一层半透明黑，不改系统亮度
+    if (_content is ComicContent && prefs.nightDim) {
+      bodyContent = Stack(
+        children: [
+          Positioned.fill(child: bodyContent),
+          Positioned.fill(
+            child: IgnorePointer(
+              child: ColoredBox(color: Colors.black.withValues(alpha: .30)),
+            ),
+          ),
+        ],
+      );
+    }
 
     Widget body = Scaffold(
       appBar: AppBar(
         backgroundColor: Colors.transparent,
         title: Text(widget.chapter.title,
-            maxLines: 1, overflow: TextOverflow.ellipsis, style: base.textTheme.titleSmall),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: base.textTheme.titleSmall),
         actions: [
           if (isNovel)
             IconButton(
               tooltip: '阅读设置',
               icon: const Icon(Icons.text_fields),
               onPressed: _openNovelSettings,
+            )
+          else
+            IconButton(
+              tooltip: '阅读设置',
+              icon: const Icon(Icons.tune),
+              onPressed: _openComicSettings,
             ),
           IconButton(
             tooltip: '返回目录',
@@ -116,16 +168,14 @@ class _ReaderPageState extends State<ReaderPage> {
           ),
         ],
       ),
-      body: _loading
-          ? const Center(child: CircularProgressIndicator(strokeWidth: 2))
-          : _error != null
-              ? _errorView(base)
-              : _buildContent(base, _content!),
+      body: bodyContent,
     );
 
     if (palette != null) {
       body = Theme(
-        data: palette.applyTo(base).copyWith(scaffoldBackgroundColor: palette.background),
+        data: palette
+            .applyTo(base)
+            .copyWith(scaffoldBackgroundColor: palette.background),
         child: body,
       );
     }
@@ -141,16 +191,20 @@ class _ReaderPageState extends State<ReaderPage> {
           children: [
             Icon(Icons.cloud_off, size: 44, color: t.colorScheme.onSurfaceVariant),
             const SizedBox(height: 12),
-            Text(_error!, textAlign: TextAlign.center,
-                style: t.textTheme.bodySmall?.copyWith(color: t.colorScheme.onSurfaceVariant)),
+            Text(_error!,
+                textAlign: TextAlign.center,
+                style: t.textTheme.bodySmall
+                    ?.copyWith(color: t.colorScheme.onSurfaceVariant)),
             const SizedBox(height: 16),
-            OutlinedButton(onPressed: () {
-              setState(() {
-                _loading = true;
-                _error = null;
-              });
-              _load();
-            }, child: const Text('重试')),
+            OutlinedButton(
+                onPressed: () {
+                  setState(() {
+                    _loading = true;
+                    _error = null;
+                  });
+                  _load();
+                },
+                child: const Text('重试')),
           ],
         ),
       ),
@@ -160,36 +214,85 @@ class _ReaderPageState extends State<ReaderPage> {
   Widget _buildContent(ThemeData t, ChapterContent content) {
     switch (content) {
       case ComicContent(:final pages):
-        return _ComicView(pages: pages);
+        return _buildComic(t, pages);
       case NovelContent(:final blocks):
         return _NovelView(blocks: blocks, settings: _novelSettings);
     }
   }
-}
 
-class _ComicView extends StatelessWidget {
-  const _ComicView({required this.pages});
-
-  final List<String> pages;
-
-  @override
-  Widget build(BuildContext context) {
+  Widget _buildComic(ThemeData t, List<String> pages) {
     if (pages.isEmpty) {
       return const Center(child: Text('这一话没有图片'));
+    }
+    final prefs = ReaderPrefsStore.instance;
+    _comicPageCount = pages.length;
+    final width = MediaQuery.of(context).size.width;
+    final margin = width * prefs.marginPct / 100;
+
+    if (prefs.comicMode == 'paged') {
+      return PageView.builder(
+        controller: _comicPageController,
+        itemCount: pages.length,
+        itemBuilder: (context, i) {
+          return GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTapUp: (d) {
+              if (!prefs.clickTurn) return;
+              final w = MediaQuery.of(context).size.width;
+              if (d.localPosition.dx < w / 3) {
+                _turnComic(-1);
+              } else if (d.localPosition.dx > w * 2 / 3) {
+                _turnComic(1);
+              }
+            },
+            child: ColoredBox(
+              color: Colors.black,
+              child: Padding(
+                padding: EdgeInsets.symmetric(horizontal: margin),
+                child: SizedBox.expand(
+                  child: _ReaderImage(url: pages[i], index: i, contain: true),
+                ),
+              ),
+            ),
+          );
+        },
+      );
     }
     return ListView.builder(
       padding: EdgeInsets.zero,
       itemCount: pages.length,
-      itemBuilder: (context, i) => _ReaderImage(url: pages[i], index: i),
+      itemBuilder: (context, i) => Padding(
+        padding: EdgeInsets.symmetric(horizontal: margin),
+        child: _ReaderImage(url: pages[i], index: i),
+      ),
+    );
+  }
+
+  void _turnComic(int delta) {
+    if (!_comicPageController.hasClients) return;
+    final current =
+        _comicPageController.page?.round() ?? _comicPageController.initialPage;
+    final target = current + delta;
+    if (target < 0 || (_comicPageCount > 0 && target >= _comicPageCount)) return;
+    final animate = ReaderPrefsStore.instance.pageAnimation;
+    _comicPageController.animateToPage(
+      target,
+      duration: animate ? const Duration(milliseconds: 260) : Duration.zero,
+      curve: Curves.easeOut,
     );
   }
 }
 
 class _ReaderImage extends StatelessWidget {
-  const _ReaderImage({required this.url, required this.index});
+  const _ReaderImage({
+    required this.url,
+    required this.index,
+    this.contain = false,
+  });
 
   final String url;
   final int index;
+  final bool contain;
 
   @override
   Widget build(BuildContext context) {
@@ -198,8 +301,8 @@ class _ReaderImage extends StatelessWidget {
       children: [
         Image.network(
           url,
-          fit: BoxFit.fitWidth,
-          width: double.infinity,
+          fit: contain ? BoxFit.contain : BoxFit.fitWidth,
+          width: contain ? null : double.infinity,
           loadingBuilder: (context, child, progress) {
             if (progress == null) return child;
             return AspectRatio(
@@ -212,7 +315,8 @@ class _ReaderImage extends StatelessWidget {
                     strokeWidth: 2,
                     value: progress.expectedTotalBytes == null
                         ? null
-                        : progress.cumulativeBytesLoaded / progress.expectedTotalBytes!,
+                        : progress.cumulativeBytesLoaded /
+                            progress.expectedTotalBytes!,
                   ),
                 ),
               ),
@@ -281,7 +385,8 @@ class _NovelView extends StatelessWidget {
                 case 'img':
                   return Padding(
                     padding: EdgeInsets.only(bottom: settings.paragraphSpacing),
-                    child: Image.network(b.url ?? '', fit: BoxFit.contain,
+                    child: Image.network(b.url ?? '',
+                        fit: BoxFit.contain,
                         errorBuilder: (_, __, ___) => const SizedBox.shrink()),
                   );
                 case 'h':

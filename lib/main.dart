@@ -13,6 +13,7 @@ Future<void> main() async {
   await ShelfStore.instance.load();
   await HistoryStore.instance.load();
   await SearchPrefsStore.instance.load();
+  await ReaderPrefsStore.instance.load();
   await SourceRepos.instance.load();
   Sources.loadInstalled();
   runApp(const ShioriApp());

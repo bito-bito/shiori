@@ -1,9 +1,14 @@
+import 'dart:ui' as ui;
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../../core/models.dart';
+import '../../kira/models/novel_reader_settings.dart';
 import '../../sources/registry.dart';
 import '../../store/stores.dart';
 import 'reader_page.dart';
+import 'reader_settings_page.dart';
 
 class DetailPage extends StatefulWidget {
   const DetailPage({super.key, required this.sourceKey, required this.workId});
@@ -19,6 +24,7 @@ class _DetailPageState extends State<DetailPage> {
   WorkDetail? _detail;
   String? _error;
   bool _loading = true;
+  bool _descExpanded = false;
 
   @override
   void initState() {
@@ -27,8 +33,15 @@ class _DetailPageState extends State<DetailPage> {
   }
 
   Future<void> _load() async {
+    if (mounted) {
+      setState(() {
+        _loading = true;
+        _error = null;
+      });
+    }
     final source = Sources.byKey(widget.sourceKey);
     if (source == null) {
+      if (!mounted) return;
       setState(() {
         _loading = false;
         _error = '源不存在：${widget.sourceKey}';
@@ -51,29 +64,115 @@ class _DetailPageState extends State<DetailPage> {
     }
   }
 
-  @override
-  Widget build(BuildContext context) {
-    final t = Theme.of(context);
-    final d = _detail;
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(d?.title ?? '加载中', maxLines: 1, overflow: TextOverflow.ellipsis),
-        backgroundColor: Colors.transparent,
+  ChapterInfo? _currentChapter(WorkDetail d) {
+    final uid = '${d.sourceKey}::${d.id}';
+    String? lastId;
+    for (final h in HistoryStore.instance.items) {
+      if (h.uid == uid) {
+        lastId = h.chapterId;
+        break;
+      }
+    }
+    if (lastId != null) {
+      for (final c in d.chapters) {
+        if (c.id == lastId) return c;
+      }
+    }
+    return null;
+  }
+
+  Future<void> _openChapter(WorkDetail d, ChapterInfo c) async {
+    final uid = '${d.sourceKey}::${d.id}';
+    await HistoryStore.instance.record(HistoryItem(
+      sourceKey: d.sourceKey,
+      id: d.id,
+      title: d.title,
+      cover: d.cover,
+      chapterId: c.id,
+      chapterTitle: c.title,
+    ));
+    if (ShelfStore.instance.contains(uid)) {
+      await ShelfStore.instance.setLastChapter(uid, c.title);
+    }
+    if (!mounted) return;
+    await Navigator.of(context).push(MaterialPageRoute(
+      builder: (_) => ReaderPage(
+        sourceKey: d.sourceKey,
+        detailId: d.id,
+        chapter: c,
       ),
-      body: _loading
-          ? const Center(child: CircularProgressIndicator(strokeWidth: 2))
-          : _error != null
-              ? Center(child: Padding(
-                  padding: const EdgeInsets.all(24),
-                  child: Text(_error!, textAlign: TextAlign.center,
-                      style: t.textTheme.bodyMedium?.copyWith(color: t.colorScheme.error)),
-                ))
-              : _buildContent(t, d!),
+    ));
+    if (mounted) setState(() {});
+  }
+
+  void _startReading(WorkDetail d) {
+    if (d.chapters.isEmpty) return;
+    _openChapter(d, _currentChapter(d) ?? d.chapters.first);
+  }
+
+  void _share(WorkDetail d) {
+    final name = Sources.byKey(d.sourceKey)?.name ?? d.sourceKey;
+    final text =
+        '${d.title}${d.author == null || d.author!.isEmpty ? '' : ' - ${d.author}'}（$name）';
+    Clipboard.setData(ClipboardData(text: text));
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('已复制到剪贴板'),
+        duration: Duration(seconds: 1),
+      ),
     );
   }
 
-  Widget _buildContent(ThemeData t, WorkDetail d) {
-    final shelf = ShelfStore.instance;
+  Future<void> _openReaderSettings(WorkDetail d) async {
+    final src = Sources.byKey(d.sourceKey);
+    if (src?.type == MediaType.novel) {
+      NovelReaderSettings s;
+      try {
+        s = await NovelReaderSettings.load();
+      } catch (_) {
+        s = const NovelReaderSettings();
+      }
+      if (!mounted) return;
+      await Navigator.of(context).push(MaterialPageRoute(
+        builder: (_) => NovelReaderSettingsPage(initial: s),
+      ));
+    } else {
+      await Navigator.of(context).push(MaterialPageRoute(
+        builder: (_) => const ComicReaderSettingsPage(),
+      ));
+    }
+    if (mounted) setState(() {});
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context);
+    if (_loading) {
+      return Scaffold(
+        appBar: AppBar(),
+        body: const Center(child: CircularProgressIndicator(strokeWidth: 2)),
+      );
+    }
+    if (_error != null || _detail == null) {
+      return Scaffold(
+        appBar: AppBar(),
+        body: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Text(
+              _error ?? '加载失败',
+              textAlign: TextAlign.center,
+              style: t.textTheme.bodyMedium?.copyWith(color: t.colorScheme.error),
+            ),
+          ),
+        ),
+      );
+    }
+
+    final d = _detail!;
+    final source = Sources.byKey(d.sourceKey);
+    final isNovel = source?.type == MediaType.novel;
     final item = ShelfItem(
       sourceKey: d.sourceKey,
       id: d.id,
@@ -81,140 +180,456 @@ class _DetailPageState extends State<DetailPage> {
       cover: d.cover,
       author: d.author,
     );
+
     return AnimatedBuilder(
-      animation: shelf,
+      animation: ShelfStore.instance,
       builder: (context, _) {
-        final inShelf = shelf.contains(item.uid);
-        final inFav = shelf.items
-            .firstWhere((e) => e.uid == item.uid, orElse: () => item)
-            .favorite;
-        return ListView.builder(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
-          itemCount: d.chapters.length + 2,
-          itemBuilder: (context, i) {
-            if (i == 0) return _header(t, d, inShelf, inFav, item);
-            if (i == 1) {
-              return Padding(
-                padding: const EdgeInsets.fromLTRB(4, 22, 4, 8),
-                child: Row(
-                  children: [
-                    Text('目录', style: t.textTheme.titleSmall),
-                    const SizedBox(width: 8),
-                    Text('共 ${d.chapters.length} 话',
-                        style: t.textTheme.bodySmall?.copyWith(
-                          color: t.colorScheme.onSurfaceVariant)),
-                  ],
+        final inShelf = ShelfStore.instance.contains(item.uid);
+        final inFav = inShelf &&
+            ShelfStore.instance.items
+                .firstWhere((e) => e.uid == item.uid, orElse: () => item)
+                .favorite;
+        final current = _currentChapter(d);
+
+        return Scaffold(
+          body: CustomScrollView(
+            slivers: [
+              SliverAppBar(
+                pinned: true,
+                expandedHeight: 230,
+                backgroundColor: t.scaffoldBackgroundColor,
+                surfaceTintColor: Colors.transparent,
+                flexibleSpace: FlexibleSpaceBar(
+                  background: _Backdrop(cover: d.cover),
                 ),
-              );
-            }
-            final c = d.chapters[i - 2];
-            return ListTile(
-              dense: true,
-              contentPadding: const EdgeInsets.symmetric(horizontal: 4),
-              title: Text(c.title, maxLines: 1, overflow: TextOverflow.ellipsis),
-              subtitle: c.group == null ? null : Text(c.group!,
-                  maxLines: 1, overflow: TextOverflow.ellipsis),
-              trailing: const Icon(Icons.chevron_right, size: 18),
-              onTap: () {
-                // 记历史；已在书架的顺便更新「读到第几话」
-                HistoryStore.instance.record(HistoryItem(
-                  sourceKey: d.sourceKey,
-                  id: d.id,
-                  title: d.title,
-                  cover: d.cover,
-                  chapterId: c.id,
-                  chapterTitle: c.title,
-                ));
-                if (ShelfStore.instance.contains(item.uid)) {
-                  ShelfStore.instance.setLastChapter(item.uid, c.title);
-                }
-                Navigator.of(context).push(MaterialPageRoute(
-                  builder: (_) => ReaderPage(
-                    sourceKey: d.sourceKey,
-                    detailId: d.id,
-                    chapter: c,
-                  ),
-                ));
-              },
-            );
-          },
+              ),
+              SliverToBoxAdapter(
+                child: _infoSection(
+                    t, d, item, inShelf, inFav, isNovel, current),
+              ),
+              SliverToBoxAdapter(child: _description(t, d)),
+              SliverToBoxAdapter(child: _readerRow(t, isNovel)),
+              SliverToBoxAdapter(child: _catalogHeader(t, d, isNovel)),
+              _chapterSliver(t, d, current),
+              const SliverToBoxAdapter(child: SizedBox(height: 32)),
+            ],
+          ),
         );
       },
     );
   }
 
-  Widget _header(ThemeData t, WorkDetail d, bool inShelf, bool inFav, ShelfItem item) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            ClipRRect(
-              borderRadius: BorderRadius.circular(10),
-              child: SizedBox(
-                width: 104,
-                height: 148,
-                child: d.cover == null
-                    ? Container(color: t.colorScheme.surfaceContainerHighest)
-                    : Image.network(d.cover!, fit: BoxFit.cover,
-                        errorBuilder: (_, __, ___) =>
-                            Container(color: t.colorScheme.surfaceContainerHighest)),
+  Widget _infoSection(
+    ThemeData t,
+    WorkDetail d,
+    ShelfItem item,
+    bool inShelf,
+    bool inFav,
+    bool isNovel,
+    ChapterInfo? current,
+  ) {
+    final source = Sources.byKey(d.sourceKey);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 2, 16, 0),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              _cover(t, d.cover, 108, 152),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      d.title,
+                      style: t.textTheme.titleLarge
+                          ?.copyWith(fontWeight: FontWeight.w700, height: 1.2),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      d.author == null || d.author!.isEmpty ? '未知作者' : d.author!,
+                      style: t.textTheme.bodySmall
+                          ?.copyWith(color: t.colorScheme.onSurfaceVariant),
+                    ),
+                    const SizedBox(height: 10),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: [
+                        _chip(t, source?.name ?? d.sourceKey, filled: true),
+                        for (final tag in d.tags.take(6)) _chip(t, tag),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 16),
+          Row(
+            children: [
+              FilledButton.icon(
+                onPressed: d.chapters.isEmpty ? null : () => _startReading(d),
+                icon: const Icon(Icons.play_arrow_rounded),
+                label: const Text('开始阅读'),
+                style: FilledButton.styleFrom(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text(
+                  current == null
+                      ? (isNovel ? '从第一章开始' : '从第一话开始')
+                      : '继续 ${current.title}',
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: t.textTheme.bodySmall
+                      ?.copyWith(color: t.colorScheme.onSurfaceVariant),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          Row(
+            children: [
+              Expanded(
+                child: _ActionButton(
+                  icon: inShelf ? Icons.bookmark : Icons.bookmark_border,
+                  label: inShelf ? '已在书架' : '加入书架',
+                  onTap: () => ShelfStore.instance.toggle(item),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: _ActionButton(
+                  icon: inFav ? Icons.favorite : Icons.favorite_border,
+                  label: inFav ? '已收藏' : '收藏',
+                  color: inFav ? const Color(0xFFE8C46A) : null,
+                  onTap: () async {
+                    if (!inShelf) {
+                      await ShelfStore.instance.add(item);
+                    }
+                    await ShelfStore.instance.toggleFavorite(item.uid);
+                  },
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: _ActionButton(
+                  icon: Icons.share_outlined,
+                  label: '分享',
+                  onTap: () => _share(d),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: _ActionButton(
+                  icon: Icons.refresh,
+                  label: '刷新',
+                  onTap: _load,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+        ],
+      ),
+    );
+  }
+
+  Widget _cover(ThemeData t, String? cover, double w, double h) {
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(12),
+      child: Container(
+        width: w,
+        height: h,
+        color: t.colorScheme.surfaceContainerHighest,
+        child: cover == null
+            ? Icon(Icons.menu_book_outlined,
+                color: t.colorScheme.onSurfaceVariant)
+            : Image.network(
+                cover,
+                fit: BoxFit.cover,
+                errorBuilder: (_, __, ___) => Icon(Icons.broken_image_outlined,
+                    color: t.colorScheme.onSurfaceVariant),
+              ),
+      ),
+    );
+  }
+
+  Widget _chip(ThemeData t, String text, {bool filled = false}) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+      decoration: BoxDecoration(
+        color: filled
+            ? t.colorScheme.primary.withValues(alpha: .22)
+            : t.colorScheme.surfaceContainerHighest.withValues(alpha: .35),
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Text(
+        text,
+        style: t.textTheme.labelSmall?.copyWith(
+          color: filled
+              ? t.colorScheme.primary
+              : t.colorScheme.onSurfaceVariant,
+        ),
+      ),
+    );
+  }
+
+  Widget _description(ThemeData t, WorkDetail d) {
+    final desc = (d.description ?? '').trim();
+    if (desc.isEmpty) return const SizedBox.shrink();
+    final long = desc.length > 140;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('描述', style: t.textTheme.titleSmall),
+          const SizedBox(height: 6),
+          Text(
+            desc,
+            maxLines: _descExpanded || !long ? null : 5,
+            overflow: _descExpanded || !long ? null : TextOverflow.ellipsis,
+            style: t.textTheme.bodySmall?.copyWith(
+              color: t.colorScheme.onSurfaceVariant,
+              height: 1.6,
+            ),
+          ),
+          if (long)
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton(
+                onPressed: () => setState(() => _descExpanded = !_descExpanded),
+                child: Text(_descExpanded ? '收起' : '展开全部'),
               ),
             ),
-            const SizedBox(width: 14),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+        ],
+      ),
+    );
+  }
+
+  Widget _readerRow(ThemeData t, bool isNovel) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 6, 16, 0),
+      child: Column(
+        children: [
+          Divider(
+              height: 1,
+              color: t.colorScheme.outlineVariant.withValues(alpha: .35)),
+          InkWell(
+            onTap: () => _openReaderSettings(_detail!),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 12),
+              child: Row(
                 children: [
-                  Text(d.title, style: t.textTheme.titleMedium),
-                  const SizedBox(height: 8),
-                  Wrap(
-                    spacing: 6,
-                    runSpacing: 4,
-                    children: [
-                      for (final tag in d.tags.take(6))
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                          decoration: BoxDecoration(
-                            color: t.colorScheme.primary.withValues(alpha: .14),
-                            borderRadius: BorderRadius.circular(6),
-                          ),
-                          child: Text(tag, style: t.textTheme.labelSmall?.copyWith(
-                            color: t.colorScheme.primary)),
-                        ),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                  Row(
-                    children: [
-                      FilledButton.tonalIcon(
-                        onPressed: () => ShelfStore.instance.toggle(item),
-                        icon: Icon(inShelf ? Icons.check : Icons.add, size: 18),
-                        label: Text(inShelf ? '已在书架' : '加入书架'),
-                      ),
-                      const SizedBox(width: 6),
-                      if (inShelf)
-                        IconButton(
-                          tooltip: inFav ? '取消收藏' : '收藏',
-                          onPressed: () => ShelfStore.instance.toggleFavorite(item.uid),
-                          icon: Icon(
-                            inFav ? Icons.star : Icons.star_border,
-                            color: inFav ? const Color(0xFFE8C46A) : null,
-                          ),
-                        ),
-                    ],
-                  ),
+                  Text('阅读器',
+                      style: t.textTheme.bodySmall
+                          ?.copyWith(color: t.colorScheme.onSurfaceVariant)),
+                  const SizedBox(width: 18),
+                  Text(isNovel ? '小说排版' : '经典阅读器',
+                      style: t.textTheme.bodyMedium),
+                  const SizedBox(width: 4),
+                  const Icon(Icons.expand_more, size: 18),
+                  const Spacer(),
+                  Text('全局默认',
+                      style: t.textTheme.bodySmall
+                          ?.copyWith(color: t.colorScheme.onSurfaceVariant)),
                 ],
               ),
             ),
+          ),
+          Divider(
+              height: 1,
+              color: t.colorScheme.outlineVariant.withValues(alpha: .35)),
+        ],
+      ),
+    );
+  }
+
+  Widget _catalogHeader(ThemeData t, WorkDetail d, bool isNovel) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 2),
+      child: Row(
+        children: [
+          Text('目录', style: t.textTheme.titleSmall),
+          const SizedBox(width: 8),
+          Text(
+            '共 ${d.chapters.length} ${isNovel ? '章' : '话'}',
+            style: t.textTheme.bodySmall
+                ?.copyWith(color: t.colorScheme.onSurfaceVariant),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _chapterSliver(ThemeData t, WorkDetail d, ChapterInfo? current) {
+    final entries = <Object>[];
+    String? lastGroup;
+    for (final c in d.chapters) {
+      final g = c.group;
+      if (g != null && g.isNotEmpty && g != lastGroup) {
+        entries.add(g);
+        lastGroup = g;
+      }
+      entries.add(c);
+    }
+
+    return SliverList(
+      delegate: SliverChildBuilderDelegate(
+        (context, i) {
+          final e = entries[i];
+          if (e is String) {
+            return Padding(
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
+              child: Row(
+                children: [
+                  Container(
+                    width: 3,
+                    height: 14,
+                    decoration: BoxDecoration(
+                      color: t.colorScheme.primary,
+                      borderRadius: BorderRadius.circular(2),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      e,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: t.textTheme.labelLarge
+                          ?.copyWith(color: t.colorScheme.primary),
+                    ),
+                  ),
+                ],
+              ),
+            );
+          }
+          final c = e as ChapterInfo;
+          final isCurrent = current?.id == c.id;
+          return ListTile(
+            dense: true,
+            contentPadding: const EdgeInsets.symmetric(horizontal: 16),
+            leading: Icon(
+              isCurrent ? Icons.play_circle_fill : Icons.article_outlined,
+              size: 18,
+              color: isCurrent
+                  ? t.colorScheme.primary
+                  : t.colorScheme.onSurfaceVariant,
+            ),
+            title: Text(
+              c.title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: isCurrent
+                  ? t.textTheme.bodyMedium?.copyWith(
+                      color: t.colorScheme.primary,
+                      fontWeight: FontWeight.w600,
+                    )
+                  : null,
+            ),
+            trailing: Icon(Icons.chevron_right,
+                size: 18, color: t.colorScheme.onSurfaceVariant),
+            onTap: () => _openChapter(d, c),
+          );
+        },
+        childCount: entries.length,
+      ),
+    );
+  }
+}
+
+class _ActionButton extends StatelessWidget {
+  const _ActionButton({
+    required this.icon,
+    required this.label,
+    required this.onTap,
+    this.color,
+  });
+
+  final IconData icon;
+  final String label;
+  final VoidCallback? onTap;
+  final Color? color;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context);
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(12),
+      child: Container(
+        padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 4),
+        decoration: BoxDecoration(
+          color: t.colorScheme.surfaceContainerHighest.withValues(alpha: .22),
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(
+            color: t.colorScheme.outlineVariant.withValues(alpha: .25),
+          ),
+        ),
+        child: Column(
+          children: [
+            Icon(icon, size: 20, color: color),
+            const SizedBox(height: 5),
+            Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: t.textTheme.labelSmall
+                  ?.copyWith(color: t.colorScheme.onSurfaceVariant),
+            ),
           ],
         ),
-        if (d.description != null && d.description!.trim().isNotEmpty) ...[
-          const SizedBox(height: 16),
-          Text(d.description!, style: t.textTheme.bodySmall?.copyWith(
-            color: t.colorScheme.onSurfaceVariant, height: 1.5)),
-        ],
+      ),
+    );
+  }
+}
+
+class _Backdrop extends StatelessWidget {
+  const _Backdrop({this.cover});
+
+  final String? cover;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context);
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        if (cover != null)
+          ImageFiltered(
+            imageFilter: ui.ImageFilter.blur(sigmaX: 26, sigmaY: 26),
+            child: Image.network(
+              cover!,
+              fit: BoxFit.cover,
+              errorBuilder: (_, __, ___) =>
+                  Container(color: t.colorScheme.surfaceContainerHighest),
+            ),
+          )
+        else
+          Container(color: t.colorScheme.surfaceContainerHighest),
+        DecoratedBox(
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [
+                Colors.black.withValues(alpha: .30),
+                Colors.transparent,
+                t.scaffoldBackgroundColor,
+              ],
+              stops: const [0, .55, 1],
+            ),
+          ),
+        ),
       ],
     );
   }

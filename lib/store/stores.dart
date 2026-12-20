@@ -272,3 +272,90 @@ class SearchPrefsStore extends ChangeNotifier {
     await _persist();
   }
 }
+
+/// 阅读器偏好：漫画阅读模式、点击翻页、边距、减光等。对应「阅读中」设置页。
+class ReaderPrefsStore extends ChangeNotifier {
+  ReaderPrefsStore._();
+
+  static final ReaderPrefsStore instance = ReaderPrefsStore._();
+
+  final _store = JsonStore('reader_prefs.json');
+  bool _loaded = false;
+
+  String _comicMode = 'continuous'; // continuous | paged
+  bool _clickTurn = true;
+  bool _pageAnimation = true;
+  double _marginPct = 0;
+  bool _nightDim = false;
+  bool _showStatusBar = true;
+
+  bool get loaded => _loaded;
+  String get comicMode => _comicMode;
+  bool get clickTurn => _clickTurn;
+  bool get pageAnimation => _pageAnimation;
+  double get marginPct => _marginPct;
+  bool get nightDim => _nightDim;
+  bool get showStatusBar => _showStatusBar;
+
+  Future<void> load() async {
+    final rows = await _store.readList();
+    if (rows.isNotEmpty) {
+      final r = rows.first;
+      _comicMode = (r['comicMode'] as String?) ?? 'continuous';
+      _clickTurn = r['clickTurn'] != false;
+      _pageAnimation = r['pageAnimation'] != false;
+      _marginPct = ((r['marginPct'] as num?)?.toDouble() ?? 0).clamp(0, 30).toDouble();
+      _nightDim = r['nightDim'] == true;
+      _showStatusBar = r['showStatusBar'] != false;
+    }
+    _loaded = true;
+    notifyListeners();
+  }
+
+  Future<void> _persist() => _store.writeList([
+        {
+          'comicMode': _comicMode,
+          'clickTurn': _clickTurn,
+          'pageAnimation': _pageAnimation,
+          'marginPct': _marginPct,
+          'nightDim': _nightDim,
+          'showStatusBar': _showStatusBar,
+        }
+      ]);
+
+  Future<void> setComicMode(String v) async {
+    _comicMode = v;
+    notifyListeners();
+    await _persist();
+  }
+
+  Future<void> setClickTurn(bool v) async {
+    _clickTurn = v;
+    notifyListeners();
+    await _persist();
+  }
+
+  Future<void> setPageAnimation(bool v) async {
+    _pageAnimation = v;
+    notifyListeners();
+    await _persist();
+  }
+
+  Future<void> setMarginPct(double v) async {
+    _marginPct = v.clamp(0, 30).toDouble();
+    notifyListeners();
+    await _persist();
+  }
+
+  Future<void> setNightDim(bool v) async {
+    _nightDim = v;
+    notifyListeners();
+    await _persist();
+  }
+
+  Future<void> setShowStatusBar(bool v) async {
+    _showStatusBar = v;
+    notifyListeners();
+    await _persist();
+  }
+}
