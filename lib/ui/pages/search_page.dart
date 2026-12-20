@@ -62,6 +62,8 @@ class _SearchPageState extends State<SearchPage> {
   @override
   void initState() {
     super.initState();
+    SourceRegistry.instance.addListener(_onExternalChanged);
+    SearchPrefsStore.instance.addListener(_onExternalChanged);
     if (!_prefs.selectionInitialized && _prefs.loaded) {
       final keys = Sources.all
           .where((s) => SourceRegistry.instance.isEnabled(s.key))
@@ -71,8 +73,14 @@ class _SearchPageState extends State<SearchPage> {
     }
   }
 
+  void _onExternalChanged() {
+    if (mounted) setState(() {});
+  }
+
   @override
   void dispose() {
+    SourceRegistry.instance.removeListener(_onExternalChanged);
+    SearchPrefsStore.instance.removeListener(_onExternalChanged);
     _controller.dispose();
     super.dispose();
   }

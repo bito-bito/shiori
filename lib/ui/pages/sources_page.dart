@@ -3,9 +3,13 @@ import 'package:flutter/material.dart';
 import '../../core/models.dart';
 import '../../core/net_config.dart';
 import '../../core/source.dart';
+import '../../legado/store.dart';
+import '../../runtime/js_source.dart';
+import '../../sources/legado_source.dart';
 import '../../sources/registry.dart';
 import '../../sources/repo.dart';
 import '../../store/stores.dart';
+import 'legado_sources_page.dart';
 
 class SourcesPage extends StatefulWidget {
   const SourcesPage({super.key});
@@ -24,7 +28,8 @@ class _SourcesPageState extends State<SourcesPage> {
   @override
   Widget build(BuildContext context) {
     final t = Theme.of(context);
-    final merged = Listenable.merge([SourceRegistry.instance, SourceRepos.instance]);
+    final merged = Listenable.merge(
+        [SourceRegistry.instance, SourceRepos.instance, LegadoSourceStore.instance]);
     return Scaffold(
       body: SafeArea(
         child: AnimatedBuilder(
@@ -60,8 +65,13 @@ class _SourcesPageState extends State<SourcesPage> {
                 _sectionTitle(t, '网络'),
                 _networkTile(t),
                 const SizedBox(height: 18),
+                _sectionTitle(t, 'Legado 书源'),
+                _legadoTile(t),
+                const SizedBox(height: 18),
                 _sectionTitle(t, '内置源'),
-                for (final s in Sources.all) _builtinTile(t, s),
+                for (final s in Sources.all
+                    .where((s) => s is! JsSource && s is! LegadoSource))
+                  _builtinTile(t, s),
                 const SizedBox(height: 22),
                 _sectionTitle(t, '自定义源'),
                 if (repos.installed.isEmpty)
@@ -304,6 +314,54 @@ class _SourcesPageState extends State<SourcesPage> {
     final key = 'local_${name.hashCode.toUnsigned(32).toRadixString(16)}';
     final done = await SourceRepos.instance.importScript(key, name, script);
     if (done) Sources.loadInstalled();
+  }
+
+  Widget _legadoTile(ThemeData t) {
+    final store = LegadoSourceStore.instance;
+    final total = store.items.length;
+    final enabled = store.items
+        .where((e) => SourceRegistry.instance.isEnabled(e.id))
+        .length;
+    return InkWell(
+      borderRadius: BorderRadius.circular(12),
+      onTap: () async {
+        await Navigator.of(context).push(
+          MaterialPageRoute(builder: (_) => const LegadoSourcesPage()),
+        );
+        Sources.reloadLegado();
+        if (mounted) setState(() {});
+      },
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(14, 12, 10, 12),
+        decoration: BoxDecoration(
+          color: t.colorScheme.surfaceContainerHighest.withValues(alpha: .26),
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: Row(
+          children: [
+            const Icon(Icons.auto_stories_outlined, size: 18),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('Legado 书源', style: t.textTheme.titleSmall),
+                  const SizedBox(height: 2),
+                  Text(
+                    total == 0
+                        ? '未导入 · 支持阅读 3.0 的 bookSource JSON'
+                        : '已导入 $total 个 · 搜索启用 $enabled 个',
+                    style: t.textTheme.bodySmall?.copyWith(
+                        color: t.colorScheme.onSurfaceVariant),
+                  ),
+                ],
+              ),
+            ),
+            const Icon(Icons.chevron_right, size: 18),
+          ],
+        ),
+      ),
+    );
   }
 
   Widget _networkTile(ThemeData t) {

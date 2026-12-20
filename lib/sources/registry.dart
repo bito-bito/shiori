@@ -1,5 +1,7 @@
 import '../core/source.dart';
+import '../legado/store.dart';
 import '../runtime/js_source.dart';
+import 'legado_source.dart';
 import 'mangadex_source.dart';
 import 'repo.dart';
 import 'sfacg_source.dart';
@@ -29,6 +31,15 @@ class Sources {
         script: '',
         version: meta.version,
       ));
+    }
+  }
+
+  /// 重新挂载已导入的 Legado 书源（搜索启用状态由 SourceRegistry 统一管理）。
+  static void reloadLegado() {
+    all.removeWhere((s) => s is LegadoSource);
+    for (final rec in LegadoSourceStore.instance.items) {
+      if (byKey(rec.id) != null) continue;
+      all.add(LegadoSource(rec));
     }
   }
 }

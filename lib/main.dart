@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'core/net_config.dart';
+import 'legado/store.dart';
 import 'sources/registry.dart';
 import 'sources/repo.dart';
 import 'store/stores.dart';
@@ -15,6 +16,8 @@ Future<void> main() async {
   await SearchPrefsStore.instance.load();
   await ReaderPrefsStore.instance.load();
   await SourceRepos.instance.load();
+  await LegadoSourceStore.instance.load();
   Sources.loadInstalled();
+  Sources.reloadLegado();
   runApp(const ShioriApp());
 }

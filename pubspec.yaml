@@ -1,7 +1,7 @@
 name: shiori
 description: "栞 / Shiori — 漫画与轻小说聚合阅读器"
 publish_to: "none"
-version: 0.8.0+11
+version: 0.9.0+12
 
 environment:
   sdk: ">=3.8.0 <4.0.0"
@@ -10,6 +10,7 @@ dependencies:
   flutter:
     sdk: flutter
   crypto: ^3.0.6
+  fast_gbk: ^1.0.0
   dio: ^5.8.0+1
   flex_color_picker: ^3.7.1
   flutter_localizations:
