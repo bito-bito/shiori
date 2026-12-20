@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../kira/l10n/app_localizations.dart';
 import 'pages/history_page.dart';
 import 'pages/search_page.dart';
 import 'pages/shelf_page.dart';
@@ -15,6 +16,8 @@ class ShioriApp extends StatelessWidget {
     return MaterialApp(
       title: '栞',
       debugShowCheckedModeBanner: false,
+      localizationsDelegates: AppLocalizations.localizationsDelegates,
+      supportedLocales: AppLocalizations.supportedLocales,
       theme: ThemeData(
         colorScheme: ColorScheme.fromSeed(seedColor: kSeed, brightness: Brightness.dark),
         useMaterial3: true,

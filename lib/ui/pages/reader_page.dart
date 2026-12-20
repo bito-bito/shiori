@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
 
 import '../../core/models.dart';
+import '../../kira/models/novel_reader_settings.dart';
+import '../../kira/pages/novel_reader/novel_reader_settings_sheet.dart';
+import '../../kira/theme/novel_reader_theme.dart';
 import '../../sources/registry.dart';
 
 class ReaderPage extends StatefulWidget {
@@ -23,11 +26,41 @@ class _ReaderPageState extends State<ReaderPage> {
   ChapterContent? _content;
   String? _error;
   bool _loading = true;
+  NovelReaderSettings _novelSettings = const NovelReaderSettings();
 
   @override
   void initState() {
     super.initState();
     _load();
+    _loadNovelSettings();
+  }
+
+  Future<void> _loadNovelSettings() async {
+    try {
+      final s = await NovelReaderSettings.load();
+      if (mounted) setState(() => _novelSettings = s);
+    } catch (_) {
+      // 首次运行或测试环境里 SharedPreferences 不可用，用默认值即可
+    }
+  }
+
+  Future<void> _openNovelSettings() async {
+    final brightness = MediaQuery.platformBrightnessOf(context);
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (ctx) => SafeArea(
+        child: NovelReaderSettingsSheet(
+          settings: _novelSettings,
+          systemBrightness: brightness,
+          onChanged: (s) {
+            setState(() => _novelSettings = s);
+            s.save();
+          },
+        ),
+      ),
+    );
   }
 
   Future<void> _load() async {
@@ -57,13 +90,25 @@ class _ReaderPageState extends State<ReaderPage> {
 
   @override
   Widget build(BuildContext context) {
-    final t = Theme.of(context);
-    return Scaffold(
+    final base = Theme.of(context);
+    final isNovel = _content is NovelContent;
+    final palette = isNovel
+        ? NovelReaderPalette.resolve(
+            _novelSettings, MediaQuery.platformBrightnessOf(context))
+        : null;
+
+    Widget body = Scaffold(
       appBar: AppBar(
         backgroundColor: Colors.transparent,
         title: Text(widget.chapter.title,
-            maxLines: 1, overflow: TextOverflow.ellipsis, style: t.textTheme.titleSmall),
+            maxLines: 1, overflow: TextOverflow.ellipsis, style: base.textTheme.titleSmall),
         actions: [
+          if (isNovel)
+            IconButton(
+              tooltip: '阅读设置',
+              icon: const Icon(Icons.text_fields),
+              onPressed: _openNovelSettings,
+            ),
           IconButton(
             tooltip: '返回目录',
             icon: const Icon(Icons.list),
@@ -74,9 +119,17 @@ class _ReaderPageState extends State<ReaderPage> {
       body: _loading
           ? const Center(child: CircularProgressIndicator(strokeWidth: 2))
           : _error != null
-              ? _errorView(t)
-              : _buildContent(t, _content!),
+              ? _errorView(base)
+              : _buildContent(base, _content!),
     );
+
+    if (palette != null) {
+      body = Theme(
+        data: palette.applyTo(base).copyWith(scaffoldBackgroundColor: palette.background),
+        child: body,
+      );
+    }
+    return body;
   }
 
   Widget _errorView(ThemeData t) {
@@ -109,7 +162,7 @@ class _ReaderPageState extends State<ReaderPage> {
       case ComicContent(:final pages):
         return _ComicView(pages: pages);
       case NovelContent(:final blocks):
-        return _NovelView(blocks: blocks);
+        return _NovelView(blocks: blocks, settings: _novelSettings);
     }
   }
 }
@@ -189,41 +242,72 @@ class _ReaderImage extends StatelessWidget {
   }
 }
 
+/// 小说正文渲染：字号 / 行距 / 段距 / 正文宽度 / 主题 / 字体 / 隐藏空行
+/// 都来自移植自 Kira 的 NovelReaderSettings。
 class _NovelView extends StatelessWidget {
-  const _NovelView({required this.blocks});
+  const _NovelView({required this.blocks, required this.settings});
 
   final List<Block> blocks;
+  final NovelReaderSettings settings;
 
   @override
   Widget build(BuildContext context) {
     final t = Theme.of(context);
-    return ListView.builder(
-      padding: const EdgeInsets.fromLTRB(24, 12, 24, 48),
-      itemCount: blocks.length,
-      itemBuilder: (context, i) {
-        final b = blocks[i];
-        switch (b.type) {
-          case 'img':
-            return Padding(
-              padding: const EdgeInsets.symmetric(vertical: 12),
-              child: Image.network(b.url ?? '', fit: BoxFit.contain,
-                  errorBuilder: (_, __, ___) => const SizedBox.shrink()),
-            );
-          case 'h':
-            return Padding(
-              padding: const EdgeInsets.symmetric(vertical: 10),
-              child: Text(b.text ?? '', style: t.textTheme.titleMedium),
-            );
-          default:
-            return Padding(
-              padding: const EdgeInsets.symmetric(vertical: 8),
-              child: Text(
-                b.text ?? '',
-                style: t.textTheme.bodyMedium?.copyWith(height: 1.9, fontSize: 16),
-              ),
-            );
-        }
-      },
+    final fg = t.colorScheme.onSurface;
+    final visible = settings.ignoreBlankParagraphs
+        ? blocks
+            .where((b) => b.type == 'img' || (b.text ?? '').trim().isNotEmpty)
+            .toList()
+        : blocks;
+
+    final textStyle = TextStyle(
+      color: fg,
+      fontSize: settings.fontSize,
+      height: settings.lineHeight,
+      fontFamily: settings.fontFamily.isEmpty ? null : settings.fontFamily,
+    );
+
+    return Container(
+      color: t.scaffoldBackgroundColor,
+      child: Center(
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxWidth: settings.contentWidth),
+          child: ListView.builder(
+            padding: const EdgeInsets.fromLTRB(20, 12, 20, 64),
+            itemCount: visible.length,
+            itemBuilder: (context, i) {
+              final b = visible[i];
+              switch (b.type) {
+                case 'img':
+                  return Padding(
+                    padding: EdgeInsets.only(bottom: settings.paragraphSpacing),
+                    child: Image.network(b.url ?? '', fit: BoxFit.contain,
+                        errorBuilder: (_, __, ___) => const SizedBox.shrink()),
+                  );
+                case 'h':
+                  return Padding(
+                    padding: EdgeInsets.only(
+                      top: settings.fontSize * 0.6,
+                      bottom: settings.paragraphSpacing,
+                    ),
+                    child: Text(
+                      b.text ?? '',
+                      style: textStyle.copyWith(
+                        fontSize: settings.fontSize + 4,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  );
+                default:
+                  return Padding(
+                    padding: EdgeInsets.only(bottom: settings.paragraphSpacing),
+                    child: Text(b.text ?? '', style: textStyle),
+                  );
+              }
+            },
+          ),
+        ),
+      ),
     );
   }
 }

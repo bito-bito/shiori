@@ -1,19 +1,25 @@
 name: shiori
 description: "栞 / Shiori — 漫画与轻小说聚合阅读器"
 publish_to: "none"
-version: 0.5.1+7
+version: 0.6.0+8
 
 environment:
-  sdk: ">=3.4.0 <4.0.0"
+  sdk: ">=3.8.0 <4.0.0"
 
 dependencies:
   flutter:
     sdk: flutter
   crypto: ^3.0.6
+  dio: ^5.8.0+1
+  flex_color_picker: ^3.7.1
+  flutter_localizations:
+    sdk: flutter
   html: ^0.15.7
   http: ^1.6.0
+  intl: any
   path_provider: ^2.1.6
   pointycastle: ^3.9.1
+  shared_preferences: ^2.3.5
   flutter_qjs:
     git:
       url: https://github.com/wgh136/flutter_qjs.git
