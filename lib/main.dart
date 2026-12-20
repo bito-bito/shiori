@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'core/net_config.dart';
 import 'sources/registry.dart';
 import 'sources/repo.dart';
 import 'store/stores.dart';
@@ -7,6 +8,7 @@ import 'ui/app_shell.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  await NetConfig.instance.load();
   await SourceRegistry.instance.load();
   await ShelfStore.instance.load();
   await HistoryStore.instance.load();

@@ -133,15 +133,20 @@ $script
   Future<dynamic> _call(String fnPath, List<dynamic> args) async {
     await _ensure();
     final engine = _engine!;
+    // 以正确的接收者调用：Venera 源里的 load/loadInfo 有时是普通函数，
+    // 依赖 this 指向所在的 search / comic 对象。用 .apply(null, ...) 会把 this 丢掉。
+    final dot = fnPath.lastIndexOf('.');
+    final receiver = dot > 0 ? fnPath.substring(0, dot) : 'null';
+    final method = dot > 0 ? fnPath.substring(dot + 1) : fnPath;
     try {
       engine.evaluate('globalThis.__a = ${jsonEncode(args)};');
-      final r = engine.evaluate('$fnPath.apply(null, globalThis.__a)');
+      final r = engine.evaluate('$receiver.$method.apply($receiver, globalThis.__a)');
       if (r is Future) return await r;
       return r;
     } on JSError catch (e) {
-      throw SourceException('源执行出错：${e.message}');
+      throw SourceException('源执行出错（$fnPath）：${e.message}');
     } catch (e) {
-      throw SourceException('源执行出错：$e');
+      throw SourceException('源执行出错（$fnPath）：$e');
     }
   }
 

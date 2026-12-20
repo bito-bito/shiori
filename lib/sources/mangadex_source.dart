@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 
 import '../core/models.dart';
+import '../core/net_config.dart';
 import '../core/source.dart';
 
 /// 内置演示源：MangaDex 公开 API。
@@ -15,7 +16,7 @@ class MangaDexSource extends Source {
   static const _uploads = 'https://uploads.mangadex.org';
   static const _ua = 'Shiori/0.1.0 (Flutter; +https://github.com/bito-bito/shiori)';
 
-  final http.Client _client = http.Client();
+  final http.Client _client = NetConfig.instance.createClient();
 
   @override
   String get key => 'mangadex';
@@ -43,7 +44,7 @@ class MangaDexSource extends Source {
     try {
       res = await _client
           .get(uri, headers: {'User-Agent': _ua, 'Accept': 'application/json'})
-          .timeout(const Duration(seconds: 20));
+          .timeout(NetConfig.instance.timeout);
     } catch (e) {
       throw SourceException('网络请求失败：$e');
     }

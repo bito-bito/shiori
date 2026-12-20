@@ -2,9 +2,9 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
-import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 
+import '../core/net_config.dart';
 import '../store/json_store.dart';
 
 /// 源仓库里的一个条目（尚未安装）。
@@ -144,9 +144,10 @@ class SourceRepos extends ChangeNotifier {
     _error = null;
     notifyListeners();
     try {
-      final res = await http
-          .get(Uri.parse(url), headers: {'User-Agent': 'Shiori/0.3'})
-          .timeout(const Duration(seconds: 20));
+      final res = await NetConfig.instance
+          .createClient()
+          .get(Uri.parse(url), headers: {'User-Agent': 'Shiori/0.5'})
+          .timeout(NetConfig.instance.timeout);
       if (res.statusCode >= 400) throw Exception('HTTP ${res.statusCode}');
       final decoded = jsonDecode(utf8.decode(res.bodyBytes));
       if (decoded is! List) throw Exception('返回不是数组');
@@ -176,9 +177,10 @@ class SourceRepos extends ChangeNotifier {
       return false;
     }
     try {
-      final res = await http
-          .get(Uri.parse(target), headers: {'User-Agent': 'Shiori/0.4'})
-          .timeout(const Duration(seconds: 30));
+      final res = await NetConfig.instance
+          .createClient()
+          .get(Uri.parse(target), headers: {'User-Agent': 'Shiori/0.5'})
+          .timeout(NetConfig.instance.timeout);
       if (res.statusCode >= 400) throw Exception('HTTP ${res.statusCode}');
       final text = utf8.decode(res.bodyBytes, allowMalformed: true);
       if (text.trim().isEmpty) throw Exception('下载到的内容是空的');

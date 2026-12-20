@@ -8,6 +8,8 @@ import 'package:html/parser.dart' as html_parser;
 import 'package:http/http.dart' as http;
 import 'package:pointycastle/export.dart' as pc;
 
+import '../core/net_config.dart';
+
 /// JS 与 Dart 之间的通道。
 ///
 /// [call] 是唯一的入口：JS 侧 `__native(payload)`。
@@ -23,13 +25,14 @@ class JsBridge {
       'Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 '
       '(KHTML, like Gecko) Version/18.5 Mobile/15E148 Safari/604.1';
 
-  final http.Client _client = http.Client();
+  final http.Client _client = NetConfig.instance.createClient();
   final Map<int, dom.Node> _nodes = {};
   final Map<String, Map<String, String>> _cookies = {};
   final Map<String, dynamic> _data = {};
   int _seq = 1;
 
-  dynamic call(dynamic arg) {    if (arg is! Map) return null;
+  dynamic call(dynamic arg) {
+    if (arg is! Map) return null;
     final req = arg.cast<String, dynamic>();
     final op = (req['op'] as String?) ?? '';
     switch (op) {
@@ -203,9 +206,9 @@ class JsBridge {
             ..headers.addAll(headers)
             ..bodyBytes = body ?? Uint8List(0))
           .then(http.Response.fromStream)
-          .timeout(const Duration(seconds: 25));
+          .timeout(NetConfig.instance.timeout);
     } catch (e) {
-      throw '网络请求失败: $e';
+      throw '网络请求失败（$method $urlStr）：$e';
     }
 
     // 保存响应里的 Set-Cookie

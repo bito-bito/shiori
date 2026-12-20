@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../core/models.dart';
+import '../../core/net_config.dart';
 import '../../core/source.dart';
 import '../../sources/registry.dart';
 import '../../sources/repo.dart';
@@ -56,6 +57,9 @@ class _SourcesPageState extends State<SourcesPage> {
                     child: Text(repos.error!, style: t.textTheme.bodySmall?.copyWith(
                       color: t.colorScheme.error)),
                   ),
+                _sectionTitle(t, '网络'),
+                _networkTile(t),
+                const SizedBox(height: 18),
                 _sectionTitle(t, '内置源'),
                 for (final s in Sources.all) _builtinTile(t, s),
                 const SizedBox(height: 22),
@@ -300,6 +304,117 @@ class _SourcesPageState extends State<SourcesPage> {
     final key = 'local_${name.hashCode.toUnsigned(32).toRadixString(16)}';
     final done = await SourceRepos.instance.importScript(key, name, script);
     if (done) Sources.loadInstalled();
+  }
+
+  Widget _networkTile(ThemeData t) {
+    final c = NetConfig.instance;
+    return InkWell(
+      borderRadius: BorderRadius.circular(12),
+      onTap: _networkDialog,
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(14, 12, 10, 12),
+        decoration: BoxDecoration(
+          color: t.colorScheme.surfaceContainerHighest.withValues(alpha: .26),
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: Row(
+          children: [
+            const Icon(Icons.wifi_tethering, size: 18),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('代理与超时', style: t.textTheme.titleSmall),
+                  const SizedBox(height: 2),
+                  Text('${c.summary} · 超时 ${c.timeoutSec}s · 改完重启生效',
+                      style: t.textTheme.bodySmall?.copyWith(
+                        color: t.colorScheme.onSurfaceVariant)),
+                ],
+              ),
+            ),
+            const Icon(Icons.chevron_right, size: 18),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _networkDialog() async {
+    final c = NetConfig.instance;
+    final hostCtrl = TextEditingController(text: c.proxyHost);
+    final portCtrl = TextEditingController(
+        text: c.proxyPort > 0 ? '${c.proxyPort}' : '');
+    final timeoutCtrl = TextEditingController(text: '${c.timeoutSec}');
+    var manual = c.manualProxy;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSt) => AlertDialog(
+          title: const Text('网络设置'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('手动代理'),
+                  subtitle: const Text('关闭时直连（跟随环境变量）'),
+                  value: manual,
+                  onChanged: (v) => setSt(() => manual = v),
+                ),
+                TextField(
+                  controller: hostCtrl,
+                  enabled: manual,
+                  decoration: const InputDecoration(
+                    labelText: '代理主机',
+                    hintText: '127.0.0.1',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: portCtrl,
+                  enabled: manual,
+                  keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(
+                    labelText: '端口',
+                    hintText: '7890',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: timeoutCtrl,
+                  keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(
+                    labelText: '超时（秒）',
+                    hintText: '25',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(ctx, false),
+                child: const Text('取消')),
+            FilledButton(
+                onPressed: () => Navigator.pop(ctx, true),
+                child: const Text('保存')),
+          ],
+        ),
+      ),
+    );
+    if (ok != true) return;
+    c.manualProxy = manual;
+    c.proxyHost = hostCtrl.text.trim();
+    c.proxyPort = int.tryParse(portCtrl.text.trim()) ?? 0;
+    c.timeoutSec = (int.tryParse(timeoutCtrl.text.trim()) ?? 25).clamp(5, 120).toInt();
+    await c.save();
+    if (mounted) setState(() {});
   }
 
   Future<void> _addRepoDialog() async {

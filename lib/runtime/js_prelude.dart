@@ -12,6 +12,20 @@ class Comic {
   constructor(o) { Object.assign(this, o || {}); }
 }
 
+// 源脚本会直接 new 这三个类（Venera 的 js_api 里是全局构造器）。
+// 之前缺了它们，凡是走详情/评论路径的源都会 ReferenceError。
+class ComicDetails {
+  constructor(o) { Object.assign(this, o || {}); }
+}
+
+class Comment {
+  constructor(o) { Object.assign(this, o || {}); }
+}
+
+class ImageLoadingConfig {
+  constructor(o) { Object.assign(this, o || {}); }
+}
+
 class Cookie {
   constructor(o) {
     o = o || {};
