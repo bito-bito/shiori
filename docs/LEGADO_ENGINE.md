@@ -9,7 +9,11 @@
 1. 「源」页 → **Legado 书源** → 右上角 `+`
 2. 填一个 JSON 地址（例如 ZWolken 的 `All_bookSource.json` 发布包地址），
    或把书源 JSON 粘贴进去
-3. 导入成功后，书源会出现在「搜索 → 管理搜索源」里，并自动勾选
+3. 也可以点「一键导入吉的书源集（轻小说 9 个）」，一次导入
+   `bilinovel-like`、`bilinovel`、`esjzone`、`fishhawk`、`lk-lightnovel-us`、
+   `masiro`、`rezero`、`wenku` 八个文件（不含需要自建服务器的 `fqweb` 和
+   漫画源 `zaimanhua`）
+4. 导入成功后，书源会出现在「搜索 → 管理搜索源」里，并自动勾选
 
 管理页可以对单个书源启用/停用、删除。
 
