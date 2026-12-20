@@ -21,6 +21,13 @@ class SearchPage extends StatefulWidget {
   State<SearchPage> createState() => _SearchPageState();
 }
 
+class _SourceFailure {
+  _SourceFailure({required this.source, required this.message});
+
+  final Source source;
+  final String message;
+}
+
 class _SourceGroup {
   _SourceGroup({required this.source, required this.items});
 
@@ -54,7 +61,7 @@ class _SearchPageState extends State<SearchPage> {
   int _requestSeq = 0;
 
   List<_SourceGroup> _groups = <_SourceGroup>[];
-  List<String> _failures = <String>[];
+  List<_SourceFailure> _failures = <_SourceFailure>[];
   List<ShelfItem> _shelf = <ShelfItem>[];
 
   SearchPrefsStore get _prefs => SearchPrefsStore.instance;
@@ -166,7 +173,7 @@ class _SearchPageState extends State<SearchPage> {
       _loading = false;
       _keyword = '';
       _groups = <_SourceGroup>[];
-      _failures = <String>[];
+      _failures = <_SourceFailure>[];
       _shelf = <ShelfItem>[];
       _noSources = false;
     });
@@ -186,7 +193,7 @@ class _SearchPageState extends State<SearchPage> {
       _loading = true;
       _keyword = kw;
       _groups = <_SourceGroup>[];
-      _failures = <String>[];
+      _failures = <_SourceFailure>[];
       _shelf = <ShelfItem>[];
       _noSources = false;
       _failuresOpen = false;
@@ -211,15 +218,15 @@ class _SearchPageState extends State<SearchPage> {
 
     final sources = _candidateSources();
     final groups = <_SourceGroup>[];
-    final failures = <String>[];
+    final failures = <_SourceFailure>[];
     await Future.wait(sources.map((s) async {
       try {
         final items = await s.search(kw);
         groups.add(_SourceGroup(source: s, items: items));
       } on SourceException catch (e) {
-        failures.add('${s.name}：${e.message}');
+        failures.add(_SourceFailure(source: s, message: e.message));
       } catch (e) {
-        failures.add('${s.name}：$e');
+        failures.add(_SourceFailure(source: s, message: '$e'));
       }
     }));
     groups.sort((a, b) =>
@@ -231,6 +238,25 @@ class _SearchPageState extends State<SearchPage> {
       _noSources = sources.isEmpty;
       _loading = false;
     });
+  }
+
+  Future<void> _disableFailedSources() async {
+    final failed = List<_SourceFailure>.from(_failures);
+    if (failed.isEmpty) return;
+    for (final f in failed) {
+      await SourceRegistry.instance.setEnabled(f.source.key, false);
+    }
+    if (!mounted) return;
+    setState(() {
+      _failures = <_SourceFailure>[];
+      _failuresOpen = false;
+    });
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text('已禁用 ${failed.length} 个失败源（可在「管理搜索源」里重新勾选）')),
+    );
+    if (!_isLibrary) {
+      await _runSearch(_keyword);
+    }
   }
 
   Future<void> _openManageSources() async {
@@ -582,16 +608,29 @@ class _SearchPageState extends State<SearchPage> {
                 ],
               ),
             ),
-            if (_failuresOpen)
+            if (_failuresOpen) ...[
               for (final f in _failures)
                 Padding(
                   padding: const EdgeInsets.only(top: 4),
                   child: Text(
-                    f,
+                    '${f.source.name}：${f.message}',
                     style: t.textTheme.bodySmall
                         ?.copyWith(color: t.colorScheme.error),
                   ),
                 ),
+              const SizedBox(height: 4),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton.icon(
+                  onPressed: _disableFailedSources,
+                  icon: const Icon(Icons.block, size: 16),
+                  label: Text('禁用这 ${_failures.length} 个失败源并重试'),
+                  style: TextButton.styleFrom(
+                    foregroundColor: t.colorScheme.error,
+                  ),
+                ),
+              ),
+            ],
           ],
         ),
       ));

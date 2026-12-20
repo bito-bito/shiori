@@ -24,11 +24,8 @@ class SourceHttp {
     final url = req.url.trim();
     if (url.isEmpty ||
         !(url.startsWith('http://') || url.startsWith('https://'))) {
-      throw ArgumentError.value(
-        req.url,
-        'url',
-        'book-source request needs an absolute http(s) URL '
-            '(JS searchUrl may have failed to resolve)',
+      throw ArgumentError(
+        '书源请求地址无法解析（该源的 JS 规则可能依赖同步网络 / 浏览器，暂不支持）',
       );
     }
 
