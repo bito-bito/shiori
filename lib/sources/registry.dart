@@ -2,12 +2,14 @@ import '../core/source.dart';
 import '../runtime/js_source.dart';
 import 'mangadex_source.dart';
 import 'repo.dart';
+import 'sfacg_source.dart';
 
 /// 所有可用源：内置 + 用户从仓库导入的 JS 源。
 /// M1.5 起 JS 源和内置源实现同一个接口，UI 不需要区分。
 class Sources {
   static final List<Source> all = <Source>[
     MangaDexSource(),
+    SfacgSource(),
   ];
 
   static Source? byKey(String key) {
