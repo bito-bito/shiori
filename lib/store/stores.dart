@@ -178,3 +178,97 @@ class HistoryStore extends ChangeNotifier {
     await _store.writeList([for (final e in _items) e.toJson()]);
   }
 }
+
+/// 搜索页偏好：搜索范围（我的书库/在线/聚合搜索）、勾选的源、搜索历史。
+class SearchPrefsStore extends ChangeNotifier {
+  SearchPrefsStore._();
+
+  static final SearchPrefsStore instance = SearchPrefsStore._();
+
+  final _store = JsonStore('search_prefs.json');
+
+  String _scope = 'aggregate';
+  bool _selectionInitialized = false;
+  final Set<String> _sources = <String>{};
+  final List<String> _history = <String>[];
+  bool _loaded = false;
+
+  bool get loaded => _loaded;
+  String get scope => _scope;
+
+  /// 用户是否已经有过一次明确的源选择（没有的话首次进页面默认全选）。
+  bool get selectionInitialized => _selectionInitialized;
+  Set<String> get selectedSources => Set.unmodifiable(_sources);
+  List<String> get history => List.unmodifiable(_history);
+
+  Future<void> load() async {
+    final rows = await _store.readList();
+    if (rows.isNotEmpty) {
+      final r = rows.first;
+      _scope = (r['scope'] as String?) ?? 'aggregate';
+      _selectionInitialized = r['selectionInitialized'] == true;
+      _sources
+        ..clear()
+        ..addAll(((r['sources'] as List?) ?? const []).map((e) => '$e'));
+      _history
+        ..clear()
+        ..addAll(((r['history'] as List?) ?? const []).map((e) => '$e'));
+    }
+    _loaded = true;
+    notifyListeners();
+  }
+
+  Future<void> _persist() => _store.writeList([
+        {
+          'scope': _scope,
+          'selectionInitialized': _selectionInitialized,
+          'sources': _sources.toList(),
+          'history': _history,
+        }
+      ]);
+
+  Future<void> setScope(String scope) async {
+    if (_scope == scope) return;
+    _scope = scope;
+    notifyListeners();
+    await _persist();
+  }
+
+  Future<void> setSelectedSources(Set<String> keys) async {
+    _selectionInitialized = true;
+    _sources
+      ..clear()
+      ..addAll(keys);
+    notifyListeners();
+    await _persist();
+  }
+
+  Future<void> toggleSource(String key) async {
+    _selectionInitialized = true;
+    if (!_sources.remove(key)) _sources.add(key);
+    notifyListeners();
+    await _persist();
+  }
+
+  Future<void> addHistory(String keyword) async {
+    final k = keyword.trim();
+    if (k.isEmpty) return;
+    _history.remove(k);
+    _history.insert(0, k);
+    if (_history.length > 30) _history.removeRange(30, _history.length);
+    notifyListeners();
+    await _persist();
+  }
+
+  Future<void> removeHistory(String keyword) async {
+    _history.remove(keyword);
+    notifyListeners();
+    await _persist();
+  }
+
+  Future<void> clearHistory() async {
+    _history.clear();
+    notifyListeners();
+    await _persist();
+  }
+}

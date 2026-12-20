@@ -5,7 +5,15 @@ import '../../core/source.dart';
 import '../../sources/registry.dart';
 import '../../store/stores.dart';
 import 'detail_page.dart';
+import 'search_sources_page.dart';
 
+/// 搜索页（发现 Tab）。
+///
+/// 参考 Venera / 漫阅的搜索主页：
+///   - 搜索于：我的书库 / 在线 / 聚合搜索
+///   - 聚合搜索：搜索来源与选项（源 chips + 管理搜索源）
+///   - 搜索历史
+///   - 结果按源分组展示，不混在一起
 class SearchPage extends StatefulWidget {
   const SearchPage({super.key});
 
@@ -13,12 +21,55 @@ class SearchPage extends StatefulWidget {
   State<SearchPage> createState() => _SearchPageState();
 }
 
+class _SourceGroup {
+  _SourceGroup({required this.source, required this.items});
+
+  final Source source;
+  final List<SearchItem> items;
+}
+
+class _CardData {
+  const _CardData({
+    required this.sourceKey,
+    required this.id,
+    required this.title,
+    this.cover,
+  });
+
+  final String sourceKey;
+  final String id;
+  final String title;
+  final String? cover;
+}
+
 class _SearchPageState extends State<SearchPage> {
   final _controller = TextEditingController();
-  final List<SearchItem> _items = [];
-  bool _loading = false;
+  final Set<String> _collapsed = <String>{};
+
   bool _searched = false;
-  String? _error;
+  bool _loading = false;
+  bool _sourcesOpen = true;
+  bool _noSources = false;
+  String _keyword = '';
+  int _requestSeq = 0;
+
+  List<_SourceGroup> _groups = <_SourceGroup>[];
+  List<String> _failures = <String>[];
+  List<ShelfItem> _shelf = <ShelfItem>[];
+
+  SearchPrefsStore get _prefs => SearchPrefsStore.instance;
+
+  @override
+  void initState() {
+    super.initState();
+    if (!_prefs.selectionInitialized && _prefs.loaded) {
+      final keys = Sources.all
+          .where((s) => SourceRegistry.instance.isEnabled(s.key))
+          .map((s) => s.key)
+          .toSet();
+      _prefs.setSelectedSources(keys);
+    }
+  }
 
   @override
   void dispose() {
@@ -26,44 +77,135 @@ class _SearchPageState extends State<SearchPage> {
     super.dispose();
   }
 
-  Future<void> _search() async {
-    final kw = _controller.text.trim();
-    if (kw.isEmpty) return;
-    FocusScope.of(context).unfocus();
-    setState(() {
-      _loading = true;
-      _error = null;
-      _items.clear();
-      _searched = true;
-    });
+  bool get _isLibrary => _prefs.scope == 'library';
 
+  // ------------------------------------------------------------ 交互
+
+  void _setScope(String scope) {
+    if (_prefs.scope == scope) return;
+    _prefs.setScope(scope);
     final enabled = Sources.all
         .where((s) => SourceRegistry.instance.isEnabled(s.key))
         .toList();
+    if (scope == 'online' && enabled.isNotEmpty) {
+      final selected = _prefs.selectedSources;
+      final keep = enabled.where((s) => selected.contains(s.key)).toList();
+      _prefs.setSelectedSources({(keep.isNotEmpty ? keep.first : enabled.first).key});
+    } else if (scope == 'aggregate' && _prefs.selectedSources.isEmpty) {
+      _prefs.setSelectedSources(enabled.map((s) => s.key).toSet());
+    }
+    setState(() {});
+  }
 
-    final collected = <SearchItem>[];
-    final errors = <String>[];
-    // 并发请求所有源；单个源失败不影响其它源。
-    await Future.wait(enabled.map((s) async {
+  void _onSourceTap(Source s) {
+    if (_prefs.scope == 'online') {
+      _prefs.setSelectedSources({s.key});
+    } else {
+      _prefs.toggleSource(s.key);
+    }
+    setState(() {});
+  }
+
+  List<Source> _candidateSources() {
+    final enabled = Sources.all
+        .where((s) => SourceRegistry.instance.isEnabled(s.key))
+        .toList();
+    var picked =
+        enabled.where((s) => _prefs.selectedSources.contains(s.key)).toList();
+    if (!_prefs.selectionInitialized) picked = enabled;
+    if (_prefs.scope == 'online' && picked.length > 1) picked = [picked.first];
+    return picked;
+  }
+
+  void _resetSearch() {
+    setState(() {
+      _requestSeq++;
+      _searched = false;
+      _loading = false;
+      _keyword = '';
+      _groups = <_SourceGroup>[];
+      _failures = <String>[];
+      _shelf = <ShelfItem>[];
+      _noSources = false;
+    });
+  }
+
+  Future<void> _runSearch([String? keyword]) async {
+    final kw = (keyword ?? _controller.text).trim();
+    if (kw.isEmpty) return;
+    if (_controller.text != kw) _controller.text = kw;
+    FocusScope.of(context).unfocus();
+    await _prefs.addHistory(kw);
+    if (!mounted) return;
+
+    final seq = ++_requestSeq;
+    setState(() {
+      _searched = true;
+      _loading = true;
+      _keyword = kw;
+      _groups = <_SourceGroup>[];
+      _failures = <String>[];
+      _shelf = <ShelfItem>[];
+      _noSources = false;
+      _collapsed.clear();
+    });
+
+    if (_isLibrary) {
+      final k = kw.toLowerCase();
+      final items = ShelfStore.instance.items
+          .where((e) =>
+              e.title.toLowerCase().contains(k) ||
+              (e.author ?? '').toLowerCase().contains(k))
+          .toList();
+      if (!mounted || seq != _requestSeq) return;
+      setState(() {
+        _shelf = items;
+        _loading = false;
+      });
+      return;
+    }
+
+    final sources = _candidateSources();
+    final groups = <_SourceGroup>[];
+    final failures = <String>[];
+    await Future.wait(sources.map((s) async {
       try {
-        final r = await s.search(kw);
-        collected.addAll(r);
+        final items = await s.search(kw);
+        groups.add(_SourceGroup(source: s, items: items));
       } on SourceException catch (e) {
-        errors.add('${s.name}: ${e.message}');
+        failures.add('${s.name}：${e.message}');
       } catch (e) {
-        errors.add('${s.name}: $e');
+        failures.add('${s.name}：$e');
       }
     }));
-
-    if (!mounted) return;
+    groups.sort((a, b) =>
+        Sources.all.indexOf(a.source).compareTo(Sources.all.indexOf(b.source)));
+    if (!mounted || seq != _requestSeq) return;
     setState(() {
-      _items
-        ..clear()
-        ..addAll(collected);
-      _error = errors.isEmpty ? null : errors.join('\n');
+      _groups = groups.where((g) => g.items.isNotEmpty).toList();
+      _failures = failures;
+      _noSources = sources.isEmpty;
       _loading = false;
     });
   }
+
+  Future<void> _openManageSources() async {
+    await Navigator.of(context).push(
+      MaterialPageRoute(builder: (_) => const SearchSourcesPage()),
+    );
+    if (!mounted) return;
+    final enabledKeys = Sources.all
+        .where((s) => SourceRegistry.instance.isEnabled(s.key))
+        .map((s) => s.key)
+        .toSet();
+    final filtered = _prefs.selectedSources.intersection(enabledKeys);
+    if (filtered.length != _prefs.selectedSources.length) {
+      await _prefs.setSelectedSources(filtered);
+    }
+    if (mounted) setState(() {});
+  }
+
+  // ------------------------------------------------------------ UI
 
   @override
   Widget build(BuildContext context) {
@@ -72,97 +214,425 @@ class _SearchPageState extends State<SearchPage> {
       body: SafeArea(
         child: Column(
           children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 16, 20, 8),
-              child: Row(
-                children: [
-                  Text('发现', style: t.textTheme.headlineMedium?.copyWith(
-                    fontWeight: FontWeight.w700, letterSpacing: 2)),
-                  const Spacer(),
-                  Text('${Sources.all.length} 个源',
-                      style: t.textTheme.bodySmall?.copyWith(
-                        color: t.colorScheme.onSurfaceVariant)),
-                ],
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 20),
-              child: TextField(
-                controller: _controller,
-                textInputAction: TextInputAction.search,
-                onSubmitted: (_) => _search(),
-                decoration: InputDecoration(
-                  hintText: '搜漫画、轻小说…',
-                  prefixIcon: const Icon(Icons.search),
-                  suffixIcon: IconButton(
-                    icon: const Icon(Icons.arrow_forward),
-                    onPressed: _search,
-                  ),
-                  filled: true,
-                  fillColor: t.colorScheme.surfaceContainerHighest.withValues(alpha: .35),
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(14),
-                    borderSide: BorderSide.none,
-                  ),
-                ),
-              ),
-            ),
-            if (_error != null)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 10, 20, 0),
-                child: Text(_error!, style: t.textTheme.bodySmall?.copyWith(
-                  color: t.colorScheme.error)),
-              ),
-            Expanded(child: _buildBody(t)),
+            _header(t),
+            _searchField(t),
+            Expanded(child: _searched ? _buildResults(t) : _buildConfig(t)),
           ],
         ),
       ),
     );
   }
 
-  Widget _buildBody(ThemeData t) {
-    if (_loading) {
-      return const Center(child: CircularProgressIndicator(strokeWidth: 2));
-    }
-    if (!_searched) {
-      return Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
+  Widget _header(ThemeData t) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(8, 8, 8, 4),
+      child: Row(
+        children: [
+          if (_searched)
+            IconButton(
+              tooltip: '返回搜索设置',
+              icon: const Icon(Icons.arrow_back),
+              onPressed: _resetSearch,
+            )
+          else
+            const SizedBox(width: 12),
+          Expanded(
+            child: Text(
+              _searched ? '搜索' : '发现',
+              style: t.textTheme.headlineSmall
+                  ?.copyWith(fontWeight: FontWeight.w700, letterSpacing: 2),
+            ),
+          ),
+          if (!_searched)
+            Padding(
+              padding: const EdgeInsets.only(right: 4),
+              child: Text(
+                '${Sources.all.length} 个源',
+                style: t.textTheme.bodySmall
+                    ?.copyWith(color: t.colorScheme.onSurfaceVariant),
+              ),
+            ),
+          IconButton(
+            tooltip: '搜索',
+            icon: const Icon(Icons.search),
+            onPressed: _runSearch,
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _searchField(ThemeData t) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+      child: TextField(
+        controller: _controller,
+        textInputAction: TextInputAction.search,
+        onSubmitted: (_) => _runSearch(),
+        onChanged: (_) => setState(() {}),
+        decoration: InputDecoration(
+          hintText: '搜漫画、轻小说…',
+          prefixIcon: const Icon(Icons.search),
+          suffixIcon: _controller.text.isEmpty
+              ? null
+              : IconButton(
+                  tooltip: '清空',
+                  icon: const Icon(Icons.close),
+                  onPressed: () {
+                    _controller.clear();
+                    setState(() {});
+                  },
+                ),
+          filled: true,
+          fillColor:
+              t.colorScheme.surfaceContainerHighest.withValues(alpha: .35),
+          border: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(14),
+            borderSide: BorderSide.none,
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildConfig(ThemeData t) {
+    final prefs = _prefs;
+    final sources = Sources.all
+        .where((s) => SourceRegistry.instance.isEnabled(s.key))
+        .toList();
+    final history = prefs.history;
+
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
+      children: [
+        Text('搜索于', style: t.textTheme.titleSmall),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
           children: [
-            Icon(Icons.travel_explore, size: 56,
-                color: t.colorScheme.onSurfaceVariant.withValues(alpha: .5)),
-            const SizedBox(height: 12),
-            Text('输入关键词，跨源搜索', style: t.textTheme.bodyMedium?.copyWith(
-              color: t.colorScheme.onSurfaceVariant)),
+            _scopeChip(t, 'library', '我的书库'),
+            _scopeChip(t, 'online', '在线'),
+            _scopeChip(t, 'aggregate', '聚合搜索'),
           ],
+        ),
+        if (prefs.scope != 'library') ...[
+          const SizedBox(height: 14),
+          _sourcesPanel(t, sources, prefs.selectedSources),
+        ],
+        const SizedBox(height: 16),
+        Row(
+          children: [
+            Icon(Icons.history, size: 18, color: t.colorScheme.onSurfaceVariant),
+            const SizedBox(width: 8),
+            Text('搜索历史', style: t.textTheme.titleSmall),
+            const Spacer(),
+            if (history.isNotEmpty)
+              TextButton(
+                onPressed: () {
+                  prefs.clearHistory();
+                  setState(() {});
+                },
+                child: const Text('清空'),
+              ),
+          ],
+        ),
+        if (history.isEmpty)
+          Padding(
+            padding: const EdgeInsets.only(top: 10, left: 2),
+            child: Text(
+              '还没有搜索记录',
+              style: t.textTheme.bodySmall
+                  ?.copyWith(color: t.colorScheme.onSurfaceVariant),
+            ),
+          )
+        else
+          for (final kw in history)
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              dense: true,
+              leading: const Icon(Icons.history, size: 18),
+              title: Text(kw, maxLines: 1, overflow: TextOverflow.ellipsis),
+              trailing: IconButton(
+                tooltip: '删除',
+                icon: const Icon(Icons.close, size: 18),
+                onPressed: () {
+                  prefs.removeHistory(kw);
+                  setState(() {});
+                },
+              ),
+              onTap: () => _runSearch(kw),
+            ),
+      ],
+    );
+  }
+
+  Widget _scopeChip(ThemeData t, String id, String label) {
+    return ChoiceChip(
+      label: Text(label),
+      selected: _prefs.scope == id,
+      showCheckmark: false,
+      onSelected: (_) => _setScope(id),
+    );
+  }
+
+  Widget _sourcesPanel(ThemeData t, List<Source> sources, Set<String> selected) {
+    final online = _prefs.scope == 'online';
+    return Container(
+      decoration: BoxDecoration(
+        color: t.colorScheme.surfaceContainerHighest.withValues(alpha: .22),
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: Column(
+        children: [
+          InkWell(
+            borderRadius: BorderRadius.circular(14),
+            onTap: () => setState(() => _sourcesOpen = !_sourcesOpen),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(14, 12, 10, 12),
+              child: Row(
+                children: [
+                  const Icon(Icons.folder_outlined, size: 20),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(online ? '在线搜索' : '聚合搜索',
+                            style: t.textTheme.titleSmall),
+                        const SizedBox(height: 2),
+                        Text(
+                          online ? '选择一个搜索源' : '搜索来源与选项',
+                          style: t.textTheme.bodySmall?.copyWith(
+                            color: t.colorScheme.onSurfaceVariant,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Icon(
+                    _sourcesOpen ? Icons.expand_less : Icons.expand_more,
+                    size: 20,
+                  ),
+                ],
+              ),
+            ),
+          ),
+          if (_sourcesOpen)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      for (final s in sources)
+                        FilterChip(
+                          label: Text(s.name),
+                          selected: selected.contains(s.key),
+                          showCheckmark: false,
+                          onSelected: (_) => _onSourceTap(s),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 4),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: TextButton.icon(
+                      onPressed: _openManageSources,
+                      icon: const Icon(Icons.tune, size: 18),
+                      label: const Text('管理搜索源'),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildResults(ThemeData t) {
+    if (_loading) {
+      return const Center(
+        child: Padding(
+          padding: EdgeInsets.all(40),
+          child: CircularProgressIndicator(strokeWidth: 2),
         ),
       );
     }
-    if (_items.isEmpty) {
-      return Center(child: Text('没有结果', style: t.textTheme.bodyMedium?.copyWith(
-        color: t.colorScheme.onSurfaceVariant)));
+
+    final children = <Widget>[];
+
+    if (_failures.isNotEmpty) {
+      children.add(Container(
+        margin: const EdgeInsets.fromLTRB(16, 4, 16, 10),
+        padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+        decoration: BoxDecoration(
+          color: t.colorScheme.errorContainer.withValues(alpha: .28),
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            for (final f in _failures.take(5))
+              Padding(
+                padding: const EdgeInsets.only(bottom: 3),
+                child: Text(
+                  f,
+                  style: t.textTheme.bodySmall
+                      ?.copyWith(color: t.colorScheme.error),
+                ),
+              ),
+            if (_failures.length > 5)
+              Text(
+                '…另有 ${_failures.length - 5} 个源失败',
+                style:
+                    t.textTheme.bodySmall?.copyWith(color: t.colorScheme.error),
+              ),
+          ],
+        ),
+      ));
     }
-    return ListView.separated(
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
-      itemCount: _items.length,
-      separatorBuilder: (_, __) => const SizedBox(height: 10),
-      itemBuilder: (context, i) {
-        final it = _items[i];
-        return _ResultTile(
-          item: it,
-          onTap: () => Navigator.of(context).push(MaterialPageRoute(
-            builder: (_) => DetailPage(sourceKey: it.sourceKey, workId: it.id),
-          )),
-        );
-      },
+
+    if (_isLibrary) {
+      if (_shelf.isEmpty) {
+        children.add(_emptyHint(t, '我的书库里没有找到「$_keyword」'));
+      } else {
+        children.add(_groupHeader(t, '我的书库', _shelf.length, '__library__'));
+        if (!_collapsed.contains('__library__')) {
+          children.add(_coverGrid([
+            for (final s in _shelf)
+              _CardData(
+                sourceKey: s.sourceKey,
+                id: s.id,
+                title: s.title,
+                cover: s.cover,
+              ),
+          ]));
+        }
+      }
+    } else {
+      if (_noSources) {
+        children.add(_emptyHint(t, '没有可搜索的源，点「管理搜索源」勾选'));
+      }
+      if (_groups.isEmpty && _failures.isEmpty) {
+        children.add(_emptyHint(t, '没有结果'));
+      }
+      for (final g in _groups) {
+        final key = g.source.key;
+        children.add(_groupHeader(t, g.source.name, g.items.length, key));
+        if (!_collapsed.contains(key)) {
+          children.add(_coverGrid([
+            for (final it in g.items)
+              _CardData(
+                sourceKey: it.sourceKey,
+                id: it.id,
+                title: it.title,
+                cover: it.cover,
+              ),
+          ]));
+        }
+      }
+    }
+
+    return ListView(
+      padding: const EdgeInsets.only(bottom: 24),
+      children: children,
     );
   }
+
+  Widget _groupHeader(ThemeData t, String title, int count, String key) {
+    final collapsed = _collapsed.contains(key);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 6, 16, 0),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(10),
+        onTap: () {
+          setState(() {
+            if (!_collapsed.remove(key)) _collapsed.add(key);
+          });
+        },
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 6),
+          child: Row(
+            children: [
+              Text(
+                title,
+                style: t.textTheme.titleMedium
+                    ?.copyWith(fontWeight: FontWeight.w600),
+              ),
+              const SizedBox(width: 8),
+              Text(
+                '$count',
+                style: t.textTheme.bodySmall
+                    ?.copyWith(color: t.colorScheme.onSurfaceVariant),
+              ),
+              const Spacer(),
+              Icon(
+                collapsed ? Icons.expand_more : Icons.expand_less,
+                size: 20,
+                color: t.colorScheme.onSurfaceVariant,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _coverGrid(List<_CardData> items) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 10),
+      child: LayoutBuilder(
+        builder: (context, c) {
+          const gap = 10.0;
+          final w = (c.maxWidth - gap * 3) / 4;
+          return Wrap(
+            spacing: gap,
+            runSpacing: 16,
+            children: [
+              for (final it in items)
+                SizedBox(
+                  width: w,
+                  child: _CoverCard(
+                    item: it,
+                    onTap: () => Navigator.of(context).push(
+                      MaterialPageRoute(
+                        builder: (_) => DetailPage(
+                          sourceKey: it.sourceKey,
+                          workId: it.id,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _emptyHint(ThemeData t, String text) => Padding(
+        padding: const EdgeInsets.symmetric(vertical: 36, horizontal: 24),
+        child: Center(
+          child: Text(
+            text,
+            textAlign: TextAlign.center,
+            style: t.textTheme.bodyMedium
+                ?.copyWith(color: t.colorScheme.onSurfaceVariant),
+          ),
+        ),
+      );
 }
 
-class _ResultTile extends StatelessWidget {
-  const _ResultTile({required this.item, required this.onTap});
+class _CoverCard extends StatelessWidget {
+  const _CoverCard({required this.item, required this.onTap});
 
-  final SearchItem item;
+  final _CardData item;
   final VoidCallback onTap;
 
   @override
@@ -170,72 +640,45 @@ class _ResultTile extends StatelessWidget {
     final t = Theme.of(context);
     return InkWell(
       onTap: onTap,
-      borderRadius: BorderRadius.circular(14),
-      child: Container(
-        padding: const EdgeInsets.all(10),
-        decoration: BoxDecoration(
-          color: t.colorScheme.surfaceContainerHighest.withValues(alpha: .28),
-          borderRadius: BorderRadius.circular(14),
-        ),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            ClipRRect(
-              borderRadius: BorderRadius.circular(8),
-              child: SizedBox(
-                width: 68,
-                height: 96,
-                child: item.cover == null
-                    ? Container(color: t.colorScheme.surfaceContainerHighest)
-                    : Image.network(
-                        item.cover!,
-                        fit: BoxFit.cover,
-                        errorBuilder: (_, __, ___) => Container(
-                          color: t.colorScheme.surfaceContainerHighest,
-                          child: const Icon(Icons.broken_image_outlined, size: 18),
+      borderRadius: BorderRadius.circular(8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          ClipRRect(
+            borderRadius: BorderRadius.circular(8),
+            child: AspectRatio(
+              aspectRatio: 2 / 3,
+              child: item.cover == null
+                  ? Container(
+                      color: t.colorScheme.surfaceContainerHighest,
+                      child: Icon(
+                        Icons.menu_book_outlined,
+                        size: 22,
+                        color: t.colorScheme.onSurfaceVariant,
+                      ),
+                    )
+                  : Image.network(
+                      item.cover!,
+                      fit: BoxFit.cover,
+                      errorBuilder: (_, __, ___) => Container(
+                        color: t.colorScheme.surfaceContainerHighest,
+                        child: Icon(
+                          Icons.broken_image_outlined,
+                          size: 22,
+                          color: t.colorScheme.onSurfaceVariant,
                         ),
                       ),
-              ),
+                    ),
             ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(item.title,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: t.textTheme.titleSmall),
-                  const SizedBox(height: 6),
-                  Wrap(
-                    spacing: 6,
-                    runSpacing: 4,
-                    children: [
-                      for (final tag in item.tags.take(3))
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                          decoration: BoxDecoration(
-                            color: t.colorScheme.primary.withValues(alpha: .16),
-                            borderRadius: BorderRadius.circular(6),
-                          ),
-                          child: Text(tag, style: t.textTheme.labelSmall?.copyWith(
-                            color: t.colorScheme.primary)),
-                        ),
-                    ],
-                  ),
-                  if (item.description != null && item.description!.isNotEmpty) ...[
-                    const SizedBox(height: 6),
-                    Text(item.description!,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: t.textTheme.bodySmall?.copyWith(
-                          color: t.colorScheme.onSurfaceVariant)),
-                  ],
-                ],
-              ),
-            ),
-          ],
-        ),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            item.title,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: t.textTheme.bodySmall,
+          ),
+        ],
       ),
     );
   }

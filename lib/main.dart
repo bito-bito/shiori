@@ -12,6 +12,7 @@ Future<void> main() async {
   await SourceRegistry.instance.load();
   await ShelfStore.instance.load();
   await HistoryStore.instance.load();
+  await SearchPrefsStore.instance.load();
   await SourceRepos.instance.load();
   Sources.loadInstalled();
   runApp(const ShioriApp());
