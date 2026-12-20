@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../legado/cookies.dart';
+import '../../legado/presets.dart';
 import '../../legado/store.dart';
 import '../../sources/registry.dart';
 import '../../store/stores.dart';
@@ -283,6 +284,7 @@ class _LegadoImportPageState extends State<LegadoImportPage> {
   final _text = TextEditingController();
   bool _busy = false;
   String? _error;
+  String? _progress;
 
   @override
   void dispose() {
@@ -291,12 +293,26 @@ class _LegadoImportPageState extends State<LegadoImportPage> {
     super.dispose();
   }
 
+  Future<void> _importVirtualTowel() async {
+    await _run(
+      () => LegadoSourceStore.instance.importUrls(
+        kVirtualTowelLightNovelUrls,
+        onProgress: (done, total) {
+          if (mounted) {
+            setState(() => _progress = '正在导入吉的书源集 $done/$total…');
+          }
+        },
+      ),
+    );
+  }
+
   Future<void> _run(Future<LegadoImportResult> Function() action) async {
     if (_busy) return;
     FocusScope.of(context).unfocus();
     setState(() {
       _busy = true;
       _error = null;
+      _progress = null;
     });
     try {
       final r = await action();
@@ -304,6 +320,7 @@ class _LegadoImportPageState extends State<LegadoImportPage> {
       if (r.added == 0 && r.updated == 0) {
         setState(() {
           _busy = false;
+          _progress = null;
           _error = '没有解析到可用书源（跳过 ${r.skipped} 个）';
         });
         return;
@@ -313,6 +330,7 @@ class _LegadoImportPageState extends State<LegadoImportPage> {
       if (!mounted) return;
       setState(() {
         _busy = false;
+        _progress = null;
         _error = '导入失败：$e';
       });
     }
@@ -359,7 +377,7 @@ class _LegadoImportPageState extends State<LegadoImportPage> {
                 onPressed: _busy
                     ? null
                     : () {
-                        _url.text = 'https://github.com/ZWolken/Light-Novel-Yuedu-Source/releases/download/v24-12-13/All_bookSource.json';
+                        _url.text = kZwolkenLightNovelAll;
                         setState(() {});
                       },
               ),
@@ -368,11 +386,32 @@ class _LegadoImportPageState extends State<LegadoImportPage> {
                 onPressed: _busy
                     ? null
                     : () {
-                        _url.text = 'https://raw.githubusercontent.com/VirtualTowel/source-j-legado/main/bilinovel.json';
+                        _url.text = kVirtualTowelBilinovel;
                         setState(() {});
                       },
               ),
             ],
+          ),
+          const SizedBox(height: 12),
+          Wrap(
+            spacing: 8,
+            runSpacing: 6,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              FilledButton.tonalIcon(
+                onPressed: _busy ? null : _importVirtualTowel,
+                icon: const Icon(Icons.library_add_outlined, size: 18),
+                label: const Text('一键导入吉的书源集（轻小说 9 个）'),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Text(
+            '吉的书源集包含：轻之文库轻小说、三七轻小说、哔哩轻小说（含台湾站）、'
+            'ESJ Zone、轻小说机翻、lk轻之国度、真白萌、轻小说文库、rezero。'
+            '其中不少站点需要登录或本身访问受限，失败后可在搜索页一键禁用失败源。',
+            style: t.textTheme.bodySmall
+                ?.copyWith(color: t.colorScheme.onSurfaceVariant),
           ),
           const SizedBox(height: 22),
           Text('或者粘贴书源 JSON', style: t.textTheme.titleSmall),
@@ -402,6 +441,14 @@ class _LegadoImportPageState extends State<LegadoImportPage> {
           if (_busy) ...[
             const SizedBox(height: 18),
             const LinearProgressIndicator(),
+            if (_progress != null) ...[
+              const SizedBox(height: 6),
+              Text(
+                _progress!,
+                style: t.textTheme.bodySmall
+                    ?.copyWith(color: t.colorScheme.onSurfaceVariant),
+              ),
+            ],
           ],
           if (_error != null) ...[
             const SizedBox(height: 14),
