@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../core/models.dart';
 import '../../store/stores.dart';
+import '../widgets/book_cover.dart';
 import 'detail_page.dart';
 
 class HistoryPage extends StatelessWidget {
@@ -100,8 +101,10 @@ class HistoryPage extends StatelessWidget {
                       height: 66,
                       child: it.cover == null
                           ? Container(color: t.colorScheme.surfaceContainerHighest)
-                          : Image.network(it.cover!, fit: BoxFit.cover,
-                              errorBuilder: (_, __, ___) => Container(
+                          : BookCover(
+                              url: it.cover,
+                              fit: BoxFit.cover,
+                              errorBuilder: (_) => Container(
                                 color: t.colorScheme.surfaceContainerHighest)),
                     ),
                   ),

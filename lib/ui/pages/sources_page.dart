@@ -69,8 +69,8 @@ class _SourcesPageState extends State<SourcesPage> {
                 _legadoTile(t),
                 const SizedBox(height: 18),
                 _sectionTitle(t, '内置源'),
-                for (final s in Sources.all
-                    .where((s) => s is! JsSource && s is! LegadoSource))
+                for (final s in Sources.all.where((s) =>
+                    s.searchable && s is! JsSource && s is! LegadoSource))
                   _builtinTile(t, s),
                 const SizedBox(height: 22),
                 _sectionTitle(t, '自定义源'),

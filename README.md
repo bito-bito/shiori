@@ -4,8 +4,8 @@
 **不含任何内容源**——源由用户自行导入（JS 脚本 / 规则 JSON / 本地 / WebDAV）。
 
 - 目标平台：iPhone、iPad（无 Mac，iOS 由 GitHub Actions 构建）
-- 状态：**M0（空壳）**，只验证「CI 能出包 → 手机能装能跑」
-- 规划书：[docs/PLAN.md](docs/PLAN.md) · 源规范：[docs/SOURCE_SPEC.md](docs/SOURCE_SPEC.md) · 安装：[docs/IOS_INSTALL.md](docs/IOS_INSTALL.md)
+- 当前版本：**0.10.0**（本地 EPUB/TXT 书架 + 档案式阅读界面 + 漫画/小说分开搜索 + Legado 书源）
+- 规划书：[docs/PLAN.md](docs/PLAN.md) · 源规范：[docs/SOURCE_SPEC.md](docs/SOURCE_SPEC.md) · 安装：[docs/IOS_INSTALL.md](docs/IOS_INSTALL.md) · 本地书库：[docs/LOCAL_LIBRARY.md](docs/LOCAL_LIBRARY.md)
 
 ## 在手机上先看一眼（Web 预览，无需签名）
 
@@ -18,6 +18,23 @@ iPhone / iPad 用 **Safari** 打开该地址 → 分享 → **添加到主屏幕
 
 > 同一份 Dart 代码，不是另一个工程。用于在真机上验证布局、字体、滚动，以及快速给设计反馈。
 > 若手机打不开：Windows 防火墙拦了入站 8080，需要放行 `node.exe` 或端口。
+
+## 本地书架：导入 TXT / EPUB
+
+书架右上角「导入」→ 选择一个或多个 `.txt` / `.epub` 文件 → 自动加入书架并复制到 App 内部。
+
+- TXT：UTF-8 / GBK / UTF-16 自动识别，按「第 X 章」「序章」等拆章；无章节标题时按长度分段
+- EPUB：读取 OPF 元数据、NCX 目录、封面与插图；没有可读章节时提示可能是 DRM
+- 本地书独立保存在 App 支持目录，不依赖外部文件路径；重复文件自动去重
+- 详见 [docs/LOCAL_LIBRARY.md](docs/LOCAL_LIBRARY.md)
+
+## 阅读界面（参考 Wenku8_Flutter）
+
+小说阅读页按「档案式排版」重做：顶部是书名和 `READ / 来源`，正文上方是
+`第 N 章` + `CH.xxx / TEXT` 和章节大标题，正文默认使用衬线体和米色纸张，
+底部提供上一章 / 目录 / 下一章，顶部有收藏和 `AA` 排版设置。
+界面布局参考了 [Wenku8_Flutter](https://github.com/mikufoxxx/Wenku8_Flutter)
+（B 站视频 BV1FeJe62Ers）的思路，本仓库未复制它的源码。
 
 ## 拿到 ipa
 
@@ -38,8 +55,8 @@ flutter build windows --release             # Windows 陪跑端
 ## 目录
 
 ```
-lib/            应用代码（M0 只有一个外壳页）
-test/           测试
-docs/           规划、源规范、安装手册
+lib/            应用代码（Flutter）
+test/           离线单元测试
+docs/           规划、源规范、安装手册、本地书库说明
 .github/        iOS 构建流水线
 ```

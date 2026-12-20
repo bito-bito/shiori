@@ -88,6 +88,21 @@ class Block {
   final String type;
   final String? text;
   final String? url;
+
+  Map<String, dynamic> toJson() => {'type': type, 'text': text, 'url': url};
+
+  factory Block.fromJson(Map<String, dynamic> json) {
+    final type = json['type'] as String? ?? 'p';
+    final text = json['text'] as String?;
+    switch (type) {
+      case 'img':
+        return Block.image(json['url'] as String? ?? '');
+      case 'h':
+        return Block.heading(text ?? '');
+      default:
+        return Block.paragraph(text ?? '');
+    }
+  }
 }
 
 /// 书架条目：记录用户收藏的作品，与源解耦（源没了书架还在）。

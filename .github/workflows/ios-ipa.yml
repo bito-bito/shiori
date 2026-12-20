@@ -41,6 +41,26 @@ jobs:
             flutter create --platforms=ios --org io --project-name shiori .
           fi
 
+      - name: Raise iOS deployment target
+        # file_selector_ios（用于导入本地 EPUB/TXT）要求 iOS 15+。
+        run: |
+          if [ -f ios/Podfile ]; then
+            if grep -q "^platform :ios" ios/Podfile; then
+              sed -i '' "s/^platform :ios, .*/platform :ios, '15.0'/" ios/Podfile
+            elif grep -q "# *platform :ios" ios/Podfile; then
+              sed -i '' "s/^# *platform :ios, .*/platform :ios, '15.0'/" ios/Podfile
+            else
+              printf "platform :ios, '15.0'\n\n" | cat - ios/Podfile > ios/Podfile.tmp
+              mv ios/Podfile.tmp ios/Podfile
+            fi
+          fi
+          sed -i '' "s/IPHONEOS_DEPLOYMENT_TARGET = [0-9.]*/IPHONEOS_DEPLOYMENT_TARGET = 15.0/g" ios/Runner.xcodeproj/project.pbxproj
+          if [ -f ios/Flutter/AppFrameworkInfo.plist ]; then
+            /usr/libexec/PlistBuddy -c "Set :MinimumOSVersion 15.0" ios/Flutter/AppFrameworkInfo.plist || true
+          fi
+          grep -n "platform :ios" ios/Podfile || true
+          grep -c "IPHONEOS_DEPLOYMENT_TARGET = 15.0" ios/Runner.xcodeproj/project.pbxproj || true
+
       - name: Pub get
         run: flutter pub get
 

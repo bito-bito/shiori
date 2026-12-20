@@ -2,6 +2,7 @@ import '../core/source.dart';
 import '../legado/store.dart';
 import '../runtime/js_source.dart';
 import 'legado_source.dart';
+import 'local_source.dart';
 import 'mangadex_source.dart';
 import 'repo.dart';
 import 'sfacg_source.dart';
@@ -12,7 +13,11 @@ class Sources {
   static final List<Source> all = <Source>[
     MangaDexSource(),
     SfacgSource(),
+    LocalBookSource(),
   ];
+
+  /// 参与在线搜索的源（不含本地图书）。
+  static Iterable<Source> get searchableAll => all.where((s) => s.searchable);
 
   static Source? byKey(String key) {
     for (final s in all) {

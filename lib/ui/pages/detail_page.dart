@@ -7,6 +7,7 @@ import '../../core/models.dart';
 import '../../kira/models/novel_reader_settings.dart';
 import '../../sources/registry.dart';
 import '../../store/stores.dart';
+import '../widgets/book_cover.dart';
 import 'reader_page.dart';
 import 'reader_settings_page.dart';
 
@@ -100,6 +101,10 @@ class _DetailPageState extends State<DetailPage> {
         sourceKey: d.sourceKey,
         detailId: d.id,
         chapter: c,
+        bookTitle: d.title,
+        bookAuthor: d.author,
+        bookCover: d.cover,
+        chapters: d.chapters,
       ),
     ));
     if (mounted) setState(() {});
@@ -352,10 +357,10 @@ class _DetailPageState extends State<DetailPage> {
         child: cover == null
             ? Icon(Icons.menu_book_outlined,
                 color: t.colorScheme.onSurfaceVariant)
-            : Image.network(
-                cover,
+            : BookCover(
+                url: cover,
                 fit: BoxFit.cover,
-                errorBuilder: (_, __, ___) => Icon(Icons.broken_image_outlined,
+                errorBuilder: (_) => Icon(Icons.broken_image_outlined,
                     color: t.colorScheme.onSurfaceVariant),
               ),
       ),
@@ -607,10 +612,10 @@ class _Backdrop extends StatelessWidget {
         if (cover != null)
           ImageFiltered(
             imageFilter: ui.ImageFilter.blur(sigmaX: 26, sigmaY: 26),
-            child: Image.network(
-              cover!,
+            child: BookCover(
+              url: cover,
               fit: BoxFit.cover,
-              errorBuilder: (_, __, ___) =>
+              errorBuilder: (_) =>
                   Container(color: t.colorScheme.surfaceContainerHighest),
             ),
           )

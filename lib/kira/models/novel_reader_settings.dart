@@ -257,7 +257,7 @@ class NovelReaderSettings {
   static const minContentWidth = 320.0;
   static const maxContentWidth = 1200.0;
   static const defaultContentWidth = 720.0;
-  static const defaultLightThemeId = 'white';
+  static const defaultLightThemeId = 'paper';
 
   /// 内置「灰」主题（#222222/#C8C8C8）为深色模式默认。
   static const defaultDarkThemeId = 'gray';

@@ -19,7 +19,7 @@ class _SearchSourcesPageState extends State<SearchSourcesPage> {
   @override
   Widget build(BuildContext context) {
     final t = Theme.of(context);
-    final all = Sources.all.where((s) {
+    final all = Sources.searchableAll.where((s) {
       if (widget.mediaType == 'comic') return s.type == MediaType.comic;
       if (widget.mediaType == 'novel') return s.type == MediaType.novel;
       return true;

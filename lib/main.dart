@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'core/net_config.dart';
 import 'legado/cookies.dart';
 import 'legado/store.dart';
+import 'local/local_store.dart';
 import 'sources/registry.dart';
 import 'sources/repo.dart';
 import 'store/stores.dart';
@@ -19,6 +20,7 @@ Future<void> main() async {
   await SourceRepos.instance.load();
   await LegadoSourceStore.instance.load();
   await LegadoCookieStore.instance.load();
+  await LocalBookStore.instance.load();
   Sources.loadInstalled();
   Sources.reloadLegado();
   runApp(const ShioriApp());

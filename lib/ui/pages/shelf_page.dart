@@ -1,7 +1,10 @@
+import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
 
 import '../../core/models.dart';
+import '../../local/local_store.dart';
 import '../../store/stores.dart';
+import '../widgets/book_cover.dart';
 import 'detail_page.dart';
 
 class ShelfPage extends StatefulWidget {
@@ -13,6 +16,7 @@ class ShelfPage extends StatefulWidget {
 
 class _ShelfPageState extends State<ShelfPage> {
   bool _onlyFavorite = false;
+  bool _importing = false;
 
   @override
   Widget build(BuildContext context) {
@@ -31,12 +35,29 @@ class _ShelfPageState extends State<ShelfPage> {
                   padding: const EdgeInsets.fromLTRB(20, 16, 20, 4),
                   child: Row(
                     children: [
-                      Text('书架', style: t.textTheme.headlineMedium?.copyWith(
+                       Text('书架', style: t.textTheme.headlineMedium?.copyWith(
                         fontWeight: FontWeight.w700, letterSpacing: 2)),
-                      const Spacer(),
-                      if (all.isNotEmpty)
-                        Text('${all.length} 部', style: t.textTheme.bodySmall?.copyWith(
-                          color: t.colorScheme.onSurfaceVariant)),
+                       const Spacer(),
+                       if (all.isNotEmpty)
+                         Text('${all.length} 部', style: t.textTheme.bodySmall?.copyWith(
+                           color: t.colorScheme.onSurfaceVariant)),
+                       const SizedBox(width: 2),
+                       TextButton.icon(
+                         onPressed: _importing ? null : _importLocalBooks,
+                         icon: _importing
+                             ? const SizedBox(
+                                 width: 15,
+                                 height: 15,
+                                 child: CircularProgressIndicator(strokeWidth: 2),
+                               )
+                             : const Icon(Icons.file_upload_outlined, size: 17),
+                         label: Text(_importing ? '导入中' : '导入'),
+                         style: TextButton.styleFrom(
+                           padding: const EdgeInsets.symmetric(horizontal: 8),
+                           minimumSize: const Size(0, 36),
+                           tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                         ),
+                       ),
                     ],
                   ),
                 ),
@@ -97,9 +118,18 @@ class _ShelfPageState extends State<ShelfPage> {
               style: t.textTheme.bodyMedium?.copyWith(
                 color: t.colorScheme.onSurfaceVariant)),
           const SizedBox(height: 4),
-          Text(shelfEmpty ? '去「发现」搜一本，详情页点「加入书架」' : '详情页右上角可以标星',
+          Text(shelfEmpty ? '点右上角「导入」选择 EPUB / TXT，或去「发现」搜一本' : '详情页右上角可以标星',
+              textAlign: TextAlign.center,
               style: t.textTheme.bodySmall?.copyWith(
                 color: t.colorScheme.onSurfaceVariant.withValues(alpha: .7))),
+          if (shelfEmpty) ...[
+            const SizedBox(height: 18),
+            FilledButton.tonalIcon(
+              onPressed: _importing ? null : _importLocalBooks,
+              icon: const Icon(Icons.file_upload_outlined, size: 18),
+              label: const Text('导入 EPUB / TXT'),
+            ),
+          ],
         ],
       ),
     );
@@ -133,11 +163,14 @@ class _ShelfPageState extends State<ShelfPage> {
                     children: [
                       it.cover == null
                           ? Container(color: t.colorScheme.surfaceContainerHighest)
-                          : Image.network(it.cover!, fit: BoxFit.cover,
-                              errorBuilder: (_, __, ___) => Container(
+                          : BookCover(
+                              url: it.cover,
+                              fit: BoxFit.cover,
+                              errorBuilder: (_) => Container(
                                 color: t.colorScheme.surfaceContainerHighest,
                                 child: const Icon(Icons.broken_image_outlined, size: 18),
-                              )),
+                              ),
+                            ),
                       if (it.favorite)
                         Positioned(
                           right: 5,
@@ -163,6 +196,68 @@ class _ShelfPageState extends State<ShelfPage> {
         );
       },
     );
+  }
+
+  Future<void> _importLocalBooks() async {
+    if (_importing) return;
+    const group = XTypeGroup(
+      label: '电子书',
+      extensions: ['epub', 'txt'],
+      uniformTypeIdentifiers: ['org.idpf.epub-container', 'public.plain-text'],
+    );
+    List<XFile> files;
+    try {
+      files = await openFiles(acceptedTypeGroups: const [group]);
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('打不开文件选择器：${_shortError(e)}')),
+      );
+      return;
+    }
+    if (files.isEmpty) return;
+    setState(() => _importing = true);
+    var ok = 0;
+    final errors = <String>[];
+    for (final file in files) {
+      try {
+        final bytes = await file.readAsBytes();
+        final meta = await LocalBookStore.instance.importBook(
+          fileName: file.name,
+          bytes: bytes,
+        );
+        await ShelfStore.instance.add(ShelfItem(
+          sourceKey: 'local',
+          id: meta.id,
+          title: meta.title,
+          cover: meta.cover,
+          author: meta.author,
+        ));
+        ok++;
+      } catch (e) {
+        errors.add('${file.name}：${_shortError(e)}');
+      }
+    }
+    if (!mounted) return;
+    setState(() {
+      _importing = false;
+      if (ok > 0) _onlyFavorite = false;
+    });
+    final msg = errors.isEmpty
+        ? '已导入 $ok 本并加入书架'
+        : ok > 0
+            ? '已导入 $ok 本；${errors.length} 本失败：${errors.first}'
+            : '导入失败：${errors.first}';
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(msg), duration: const Duration(seconds: 4)),
+    );
+  }
+
+  String _shortError(Object e) {
+    final s = e.toString();
+    return s.startsWith('FormatException: ')
+        ? s.substring('FormatException: '.length)
+        : s;
   }
 
   Future<void> _showActions(BuildContext context, ShelfItem item) async {

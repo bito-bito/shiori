@@ -42,6 +42,9 @@ class JsSource implements Source {
   @override
   bool get builtin => false;
 
+  @override
+  bool get searchable => true;
+
   FlutterQjs? _engine;
   JsBridge? _bridge;
   Future<void>? _booting;

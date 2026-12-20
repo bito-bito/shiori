@@ -12,6 +12,9 @@ abstract class Source {
   /// 内容类型
   MediaType get type;
 
+  /// 是否参与在线聚合搜索（本地图书源为 false）
+  bool get searchable => true;
+
   /// 是否内置（内置源不可删除，只能停用）
   bool get builtin => true;
 

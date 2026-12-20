@@ -4,6 +4,7 @@ import '../../core/models.dart';
 import '../../core/source.dart';
 import '../../sources/registry.dart';
 import '../../store/stores.dart';
+import '../widgets/book_cover.dart';
 import 'detail_page.dart';
 import 'search_sources_page.dart';
 
@@ -72,7 +73,7 @@ class _SearchPageState extends State<SearchPage> {
     SourceRegistry.instance.addListener(_onExternalChanged);
     SearchPrefsStore.instance.addListener(_onExternalChanged);
     if (!_prefs.selectionInitialized && _prefs.loaded) {
-      final keys = Sources.all
+      final keys = Sources.searchableAll
           .where((s) => SourceRegistry.instance.isEnabled(s.key))
           .map((s) => s.key)
           .toSet();
@@ -114,7 +115,7 @@ class _SearchPageState extends State<SearchPage> {
     if (_prefs.mediaType == type) return;
     _prefs.setMediaType(type);
     if (_prefs.scope == 'online') {
-      final enabled = Sources.all
+      final enabled = Sources.searchableAll
           .where((s) =>
               SourceRegistry.instance.isEnabled(s.key) && _mediaMatches(s, type))
           .toList();
@@ -131,7 +132,7 @@ class _SearchPageState extends State<SearchPage> {
   void _setScope(String scope) {
     if (_prefs.scope == scope) return;
     _prefs.setScope(scope);
-    final enabled = Sources.all
+    final enabled = Sources.searchableAll
         .where((s) =>
             SourceRegistry.instance.isEnabled(s.key) && _mediaMatches(s))
         .toList();
@@ -155,7 +156,7 @@ class _SearchPageState extends State<SearchPage> {
   }
 
   List<Source> _candidateSources() {
-    final enabled = Sources.all
+    final enabled = Sources.searchableAll
         .where((s) =>
             SourceRegistry.instance.isEnabled(s.key) && _mediaMatches(s))
         .toList();
@@ -266,7 +267,7 @@ class _SearchPageState extends State<SearchPage> {
       ),
     );
     if (!mounted) return;
-    final enabledKeys = Sources.all
+    final enabledKeys = Sources.searchableAll
         .where((s) => SourceRegistry.instance.isEnabled(s.key))
         .map((s) => s.key)
         .toSet();
@@ -319,7 +320,7 @@ class _SearchPageState extends State<SearchPage> {
             Padding(
               padding: const EdgeInsets.only(right: 4),
               child: Text(
-                '${Sources.all.length} 个源',
+                '${Sources.searchableAll.length} 个源',
                 style: t.textTheme.bodySmall
                     ?.copyWith(color: t.colorScheme.onSurfaceVariant),
               ),
@@ -369,7 +370,7 @@ class _SearchPageState extends State<SearchPage> {
 
   Widget _buildConfig(ThemeData t) {
     final prefs = _prefs;
-    final sources = Sources.all
+    final sources = Sources.searchableAll
         .where((s) =>
             SourceRegistry.instance.isEnabled(s.key) && _mediaMatches(s))
         .toList();
@@ -803,10 +804,10 @@ class _CoverCard extends StatelessWidget {
                         color: t.colorScheme.onSurfaceVariant,
                       ),
                     )
-                  : Image.network(
-                      item.cover!,
+                  : BookCover(
+                      url: item.cover,
                       fit: BoxFit.cover,
-                      errorBuilder: (_, __, ___) => Container(
+                      errorBuilder: (_) => Container(
                         color: t.colorScheme.surfaceContainerHighest,
                         child: Icon(
                           Icons.broken_image_outlined,
