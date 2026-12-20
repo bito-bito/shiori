@@ -196,6 +196,36 @@ class LegadoSourceStore extends ChangeNotifier {
     }
   }
 
+  /// 依次导入多个地址（例如整套书源仓库的各个文件）。
+  Future<LegadoImportResult> importUrls(
+    List<String> urls, {
+    void Function(int done, int total)? onProgress,
+  }) async {
+    final added = <String>[];
+    final updated = <String>[];
+    var skipped = 0;
+    Object? error;
+    for (var i = 0; i < urls.length; i++) {
+      try {
+        final r = await importUrl(urls[i]);
+        added.addAll(r.addedIds);
+        updated.addAll(r.updatedIds);
+        skipped += r.skipped;
+      } catch (e) {
+        error = e;
+      }
+      onProgress?.call(i + 1, urls.length);
+    }
+    if (added.isEmpty && updated.isEmpty && error != null) {
+      throw Exception('导入失败：$error');
+    }
+    return LegadoImportResult(
+      addedIds: added,
+      updatedIds: updated,
+      skipped: skipped,
+    );
+  }
+
   Future<void> remove(String id) async {
     _items.removeWhere((e) => e.id == id);
     notifyListeners();
