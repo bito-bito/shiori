@@ -29,6 +29,7 @@
 ### 请求
 
 - `searchUrl` / `exploreUrl` 里的 `{{key}}`、`{{page}}`、`{{host}}`、`{{sourceUrl}}`
+- `{{表达式}}` 模板（`{{(page-1)*20}}`、`{{java.put('key',key)}}` 等）会用 JS 求值
 - `url,{"method":"POST","body":"…","charset":"gbk","headers":{…}}` 选项
 - 相对地址、`//host/path`
 - GBK/GB2312/GB18030 解码
@@ -44,7 +45,9 @@
   （`//tag[@attr='v']/@attr` 之类）
 - `&&` 字段拼接、`||` 备选
 - `@js:`、`<js>`：通过 QuickJS 执行，绑定 `result`、`src`、`baseUrl`、
-  `source`、`java`；`java.getString('规则')` 会在求值前展开
+  `key`、`page`、`source`（含 `header`/`bookSourceUrl`）、`java`；
+  `java.getString('规则')` 会在求值前展开；`java.put/get` 用变量表；
+  `cache` / `cookie` 提供空实现桩
 - `ruleBookInfo.init`（JS / CSS / 正则）
 - 目录翻页 `nextTocUrl`、正文多页 `nextContentUrl`
 
@@ -61,7 +64,7 @@
   `importClass` 等）不支持
 - `webView` / 浏览器验证类书源（Cloudflare 搜索、验证码等）不支持
 - 需要登录 / Cookie 的书源暂不支持（没有 Cookie 持久化与登录界面）
-- 规则里任意的 `{{脚本表达式}}` 模板（除 `{{key}}` 等简单占位）未完整支持
+- 规则里依赖 `java.ajax`、`org.jsoup` 等 Java 能力的 `{{表达式}}` 会返回空串
 - `ruleExplore`（发现页）目前没有 UI 入口，只支持搜索
 
 ## 实现说明

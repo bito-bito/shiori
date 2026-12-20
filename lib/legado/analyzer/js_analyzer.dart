@@ -177,6 +177,11 @@ function cfCheck(html, targetUrl){ return String(html==null?'':html); }
     String baseUrl = '',
     String src = '',
     String jsLib = '',
+    Map<String, dynamic> vars = const {},
+    String sourceUrl = '',
+    String sourceName = '',
+    String sourceHeader = '',
+    bool urlFallback = false,
   }) {
     if (jsLib.isNotEmpty) ensureJsLib(jsLib);
     final rt = _runtime;
@@ -189,17 +194,50 @@ function cfCheck(html, targetUrl){ return String(html==null?'':html); }
         baseUrl: baseUrl,
         jsLib: jsLib,
       );
+      final varDecls = <String>[];
+      for (final e in vars.entries) {
+        if (e.key.isEmpty ||
+            !RegExp(r'^[A-Za-z_$][A-Za-z0-9_$]*$').hasMatch(e.key)) {
+          continue;
+        }
+        if (const {'result', 'baseUrl', 'src', 'java', 'source'}.contains(e.key)) {
+          continue;
+        }
+        varDecls.add('var ${e.key} = ${jsonEncode(e.value)};');
+      }
       final prelude = '''
 var result = ${jsonEncode(result)};
 var baseUrl = ${jsonEncode(baseUrl)};
 var src = ${jsonEncode(src.isEmpty ? result : src)};
+${varDecls.join('\n')}
 if (typeof java === 'undefined') { var java = {}; }
+if (typeof globalThis.__vars === 'undefined') { globalThis.__vars = {}; }
 java.getString = java.getString || function(x){ return String(x==null?'':x); };
 java.ajax = java.ajax || function(){ return ''; };
-var source = source || {
-  getVariable: function(){ return ''; },
-  getKey: function(){ return ''; },
-  bookSourceUrl: ''
+java.put = function(k, v) { globalThis.__vars[String(k)] = v; return v; };
+java.get = function(k) { var v = globalThis.__vars[String(k)]; return v == null ? '' : v; };
+if (typeof cache === 'undefined') {
+  var cache = {
+    get: function(){ return ''; }, put: function(){},
+    getFromMemory: function(){ return null; }, putMemory: function(){},
+    delete: function(){}
+  };
+}
+if (typeof cookie === 'undefined') {
+  var cookie = {
+    getCookie: function(){ return ''; }, setCookie: function(){},
+    removeCookie: function(){}, getKey: function(){ return ''; }
+  };
+}
+var source = {
+  getVariable: function(k) {
+    var v = globalThis.__vars[String(k)];
+    return v == null ? '' : v;
+  },
+  getKey: function(){ return baseUrl; },
+  bookSourceUrl: ${jsonEncode(sourceUrl.isEmpty ? baseUrl : sourceUrl)},
+  bookSourceName: ${jsonEncode(sourceName)},
+  header: ${jsonEncode(sourceHeader)}
 };
 ''';
       final trimmedCode = expanded.trim();
@@ -226,11 +264,14 @@ return ($expr);
 })()
 ''';
       } else {
+        final fallbackReturn = urlFallback
+            ? "return (typeof result === 'undefined' || result === null || result === '') ? (typeof url === 'undefined' || url === null ? '' : url) : result;"
+            : "return (typeof result === 'undefined' || result === null) ? '' : result;";
         wrapped = '''
 (function(){
 $prelude
 $trimmedCode
-return (typeof result === 'undefined' || result === null) ? '' : result;
+$fallbackReturn
 })()
 ''';
       }

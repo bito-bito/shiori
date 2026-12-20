@@ -77,6 +77,12 @@ class AnalyzeUrl {
           baseUrl: source.bookSourceUrl,
           src: '',
           jsLib: source.jsLib,
+          // Legado 的 searchUrl JS 会直接用 key / page / source.header 这些变量
+          vars: {'key': key, 'page': page},
+          sourceUrl: source.bookSourceUrl,
+          sourceName: source.bookSourceName,
+          sourceHeader: source.header,
+          urlFallback: true,
         );
         final out = evaluated.trim();
         // On failure JS returns empty / leftover statements — never treat the
@@ -136,7 +142,11 @@ class AnalyzeUrl {
     }
 
     raw = fill(raw);
-    if (body is String) body = fill(body);
+    raw = _expandTemplates(raw, source, key: key, page: page);
+    if (body is String) {
+      body = fill(body);
+      body = _expandTemplates(body, source, key: key, page: page);
+    }
 
     // Relative path from JS template → join against source host.
     if (raw.startsWith('/') && source.bookSourceUrl.isNotEmpty) {
@@ -158,6 +168,36 @@ class AnalyzeUrl {
       body: body,
       charset: charset,
     );
+  }
+
+  /// 与 Legado 的 replaceKeyPageJs 对齐：把所有 `{{表达式}}` 交给 JS 求值。
+  /// 例如 `offset={{(page-1)*20}}` 会变成 `offset=0`。
+  static String _expandTemplates(
+    String input,
+    BookSource source, {
+    required String key,
+    required int page,
+  }) {
+    if (!input.contains('{{')) return input;
+    return input.replaceAllMapped(RegExp(r'\{\{([\s\S]*?)\}\}'), (m) {
+      final expr = (m.group(1) ?? '').trim();
+      if (expr.isEmpty) return '';
+      try {
+        return JsEngine.instance
+            .eval(
+              expr,
+              baseUrl: source.bookSourceUrl,
+              jsLib: source.jsLib,
+              vars: {'key': key, 'page': page},
+              sourceUrl: source.bookSourceUrl,
+              sourceName: source.bookSourceName,
+              sourceHeader: source.header,
+            )
+            .trim();
+      } catch (_) {
+        return '';
+      }
+    });
   }
 
   /// Accept single-quoted JS object literals as JSON.
