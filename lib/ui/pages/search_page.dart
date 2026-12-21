@@ -285,7 +285,8 @@ class _SearchPageState extends State<SearchPage> {
     if (kw.isEmpty) return;
     if (_controller.text != kw) _controller.text = kw;
     FocusScope.of(context).unfocus();
-    await _prefs.addHistory(kw);
+    // 历史记录异步落盘，不阻塞搜索结果。
+    _prefs.addHistory(kw);
     if (!mounted) return;
 
     final seq = ++_requestSeq;

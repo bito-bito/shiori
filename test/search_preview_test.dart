@@ -96,10 +96,7 @@ void main() {
     await tester.pumpAndSettle();
 
     await tester.enterText(find.byType(TextField), '碧蓝档案');
-    await tester.runAsync(() async {
-      await tester.testTextInput.receiveAction(TextInputAction.search);
-      await Future<void>.delayed(const Duration(milliseconds: 100));
-    });
+    await tester.tap(find.byTooltip('搜索'));
     await tester.pumpAndSettle();
 
     expect(tester.takeException(), isNull);
