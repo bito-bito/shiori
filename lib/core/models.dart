@@ -24,6 +24,46 @@ class SearchItem {
   final String? description;
 }
 
+/// 搜索结果里的一个分页。
+class SearchPageResult {
+  const SearchPageResult({required this.items, this.maxPage});
+
+  final List<SearchItem> items;
+
+  /// 源给出的总页数；没有提供时为 null，由调用方继续翻页直到空页。
+  final int? maxPage;
+}
+
+/// 源声明的一个搜索选项组（例如禁漫的「排序」）。
+class SourceSearchOption {
+  const SourceSearchOption({
+    required this.label,
+    required this.values,
+    required this.defaultValue,
+    this.type = 'select',
+  });
+
+  final String label;
+  final List<SourceSearchOptionValue> values;
+  final String defaultValue;
+  final String type;
+}
+
+class SourceSearchOptionValue {
+  const SourceSearchOptionValue(this.value, this.label);
+
+  final String value;
+  final String label;
+}
+
+/// 详情页里一组带类别的站点标签，例如 Author / Tag / Work / Actor。
+class TagGroup {
+  const TagGroup({required this.key, required this.values});
+
+  final String key;
+  final List<String> values;
+}
+
 /// 章节。index 用于排序和"第几话"识别。
 class ChapterInfo {
   const ChapterInfo({
@@ -50,6 +90,7 @@ class WorkDetail {
     this.author,
     this.description,
     this.tags = const [],
+    this.tagGroups = const [],
   });
 
   final String sourceKey;
@@ -60,6 +101,9 @@ class WorkDetail {
   final String? author;
   final String? description;
   final List<String> tags;
+
+  /// 站点返回的分类标签（作者/标签/作品/角色等），用于详情页「信息」区域。
+  final List<TagGroup> tagGroups;
 }
 
 /// 一话的内容。

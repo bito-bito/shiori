@@ -23,6 +23,17 @@ abstract class Source {
 
   Future<List<SearchItem>> search(String keyword, {int page = 1});
 
+  /// 带分页信息的搜索。默认实现复用 [search]；Venera 源会额外给出 maxPage。
+  Future<SearchPageResult> searchPage(
+    String keyword, {
+    int page = 1,
+    List<String>? options,
+  }) async =>
+      SearchPageResult(items: await search(keyword, page: page));
+
+  /// 源声明的搜索选项；目前 Venera JS 源会提供，其它源为空。
+  Future<List<SourceSearchOption>> searchOptions() async => const [];
+
   Future<WorkDetail> loadDetail(String id);
 
   Future<ChapterContent> loadChapter(String detailId, String chapterId);

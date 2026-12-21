@@ -10,6 +10,7 @@ import '../../store/stores.dart';
 import '../widgets/book_cover.dart';
 import 'reader_page.dart';
 import 'reader_settings_page.dart';
+import 'source_search_page.dart';
 
 class DetailPage extends StatefulWidget {
   const DetailPage({super.key, required this.sourceKey, required this.workId});
@@ -213,6 +214,8 @@ class _DetailPageState extends State<DetailPage> {
                     t, d, item, inShelf, inFav, isNovel, current),
               ),
               SliverToBoxAdapter(child: _description(t, d)),
+              if (d.tagGroups.isNotEmpty)
+                SliverToBoxAdapter(child: _tagInfoSection(t, d)),
               SliverToBoxAdapter(child: _readerRow(t, isNovel)),
               SliverToBoxAdapter(child: _catalogHeader(t, d, isNovel)),
               _chapterSliver(t, d, current),
@@ -265,7 +268,8 @@ class _DetailPageState extends State<DetailPage> {
                       runSpacing: 6,
                       children: [
                         _chip(t, source?.name ?? d.sourceKey, filled: true),
-                        for (final tag in d.tags.take(6)) _chip(t, tag),
+                        if (d.tagGroups.isEmpty)
+                          for (final tag in d.tags.take(6)) _chip(t, tag),
                       ],
                     ),
                   ],
@@ -416,6 +420,125 @@ class _DetailPageState extends State<DetailPage> {
               ),
             ),
         ],
+      ),
+    );
+  }
+
+  Widget _tagInfoSection(ThemeData t, WorkDetail d) {
+    final source = Sources.byKey(d.sourceKey);
+    final canSearch = source?.searchable == true;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Text('信息', style: t.textTheme.titleSmall),
+              const Spacer(),
+              if (canSearch)
+                TextButton.icon(
+                  onPressed: () => _openSourceSearch(d.title),
+                  icon: const Icon(Icons.search, size: 18),
+                  label: const Text('在该站搜索'),
+                  style: TextButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                    minimumSize: const Size(0, 34),
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          for (var i = 0; i < d.tagGroups.length; i++)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: _tagGroupRow(t, d.tagGroups[i], i, canSearch),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _tagGroupRow(
+    ThemeData t,
+    TagGroup group,
+    int index,
+    bool canSearch,
+  ) {
+    final color = _tagGroupColors[index % _tagGroupColors.length];
+    final searchable = canSearch && _isSearchableTagGroup(group.key);
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+          decoration: BoxDecoration(
+            color: color,
+            borderRadius: BorderRadius.circular(8),
+          ),
+          child: Text(
+            _localizeTagGroup(group.key),
+            style: const TextStyle(
+              color: Colors.white,
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              for (final value in group.values)
+                _tagValueChip(
+                  t,
+                  value,
+                  searchable ? () => _openSourceSearch(value) : null,
+                ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _tagValueChip(ThemeData t, String value, VoidCallback? onTap) {
+    final child = Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+      decoration: BoxDecoration(
+        color: t.colorScheme.surfaceContainerHighest.withValues(alpha: .55),
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(
+          color: t.colorScheme.outlineVariant.withValues(alpha: .28),
+        ),
+      ),
+      child: Text(value, style: t.textTheme.bodySmall),
+    );
+    if (onTap == null) return child;
+    return Tooltip(
+      message: '在该站搜索「$value」',
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(8),
+        child: child,
+      ),
+    );
+  }
+
+  void _openSourceSearch(String keyword) {
+    final d = _detail;
+    if (d == null) return;
+    final source = Sources.byKey(d.sourceKey);
+    if (source == null || !source.searchable) return;
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => SourceSearchPage(
+          sourceKey: d.sourceKey,
+          initialKeyword: keyword,
+        ),
       ),
     );
   }
@@ -639,3 +762,58 @@ class _Backdrop extends StatelessWidget {
     );
   }
 }
+
+String _localizeTagGroup(String key) {
+  switch (key.toLowerCase()) {
+    case 'author':
+    case 'authors':
+      return '作者';
+    case 'tag':
+    case 'tags':
+      return '标签';
+    case 'work':
+    case 'works':
+      return '作品';
+    case 'actor':
+    case 'actors':
+    case 'character':
+    case 'characters':
+      return '角色';
+    case 'view':
+    case 'views':
+      return '浏览量';
+    case 'update':
+    case 'updatetime':
+      return '更新时间';
+    case 'like':
+    case 'likes':
+    case 'likescount':
+      return '喜欢';
+    case 'series':
+      return '系列';
+    default:
+      return key;
+  }
+}
+
+bool _isSearchableTagGroup(String key) {
+  final k = key.toLowerCase();
+  return !const {
+    'view',
+    'views',
+    'update',
+    'updatetime',
+    'like',
+    'likes',
+    'likescount',
+  }.contains(k);
+}
+
+const List<Color> _tagGroupColors = [
+  Color(0xFF2563EB),
+  Color(0xFF0D9488),
+  Color(0xFFDC2626),
+  Color(0xFFDB2777),
+  Color(0xFF7C3AED),
+  Color(0xFF4F46E5),
+];

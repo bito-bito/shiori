@@ -4,9 +4,10 @@ import '../../core/models.dart';
 import '../../core/source.dart';
 import '../../sources/registry.dart';
 import '../../store/stores.dart';
-import '../widgets/book_cover.dart';
+import '../widgets/search_item_card.dart';
 import 'detail_page.dart';
 import 'search_sources_page.dart';
+import 'source_search_page.dart';
 
 /// 搜索页（发现 Tab）。
 ///
@@ -30,24 +31,11 @@ class _SourceFailure {
 }
 
 class _SourceGroup {
-  _SourceGroup({required this.source, required this.items});
+  _SourceGroup({required this.source, required this.items, this.maxPage});
 
   final Source source;
   final List<SearchItem> items;
-}
-
-class _CardData {
-  const _CardData({
-    required this.sourceKey,
-    required this.id,
-    required this.title,
-    this.cover,
-  });
-
-  final String sourceKey;
-  final String id;
-  final String title;
-  final String? cover;
+  final int? maxPage;
 }
 
 class _SearchPageState extends State<SearchPage> {
@@ -222,8 +210,12 @@ class _SearchPageState extends State<SearchPage> {
     final failures = <_SourceFailure>[];
     await Future.wait(sources.map((s) async {
       try {
-        final items = await s.search(kw);
-        groups.add(_SourceGroup(source: s, items: items));
+        final result = await s.searchPage(kw);
+        groups.add(_SourceGroup(
+          source: s,
+          items: result.items,
+          maxPage: result.maxPage,
+        ));
       } on SourceException catch (e) {
         failures.add(_SourceFailure(source: s, message: e.message));
       } catch (e) {
@@ -645,7 +637,7 @@ class _SearchPageState extends State<SearchPage> {
         if (!_collapsed.contains('__library__')) {
           children.add(_coverGrid([
             for (final s in _shelf)
-              _CardData(
+              SearchItem(
                 sourceKey: s.sourceKey,
                 id: s.id,
                 title: s.title,
@@ -670,17 +662,9 @@ class _SearchPageState extends State<SearchPage> {
       }
       for (final g in _groups) {
         final key = g.source.key;
-        children.add(_groupHeader(t, g.source.name, g.items.length, key));
+        children.add(_sourceGroupHeader(t, g));
         if (!_collapsed.contains(key)) {
-          children.add(_coverGrid([
-            for (final it in g.items)
-              _CardData(
-                sourceKey: it.sourceKey,
-                id: it.id,
-                title: it.title,
-                cover: it.cover,
-              ),
-          ]));
+          children.add(_previewRow(t, g));
         }
       }
     }
@@ -730,7 +714,117 @@ class _SearchPageState extends State<SearchPage> {
     );
   }
 
-  Widget _coverGrid(List<_CardData> items) {
+  Widget _sourceGroupHeader(ThemeData t, _SourceGroup g) {
+    final key = g.source.key;
+    final collapsed = _collapsed.contains(key);
+    final count =
+        '${g.items.length}${g.maxPage != null && g.maxPage! > 1 ? '+' : ''}';
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(8, 6, 8, 0),
+      child: Row(
+        children: [
+          Expanded(
+            child: InkWell(
+              borderRadius: BorderRadius.circular(10),
+              onTap: () => _openSourceSearch(g.source, _keyword),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 8),
+                child: Row(
+                  children: [
+                    Flexible(
+                      child: Text(
+                        g.source.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: t.textTheme.titleMedium
+                            ?.copyWith(fontWeight: FontWeight.w600),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Text(
+                      count,
+                      style: t.textTheme.bodySmall
+                          ?.copyWith(color: t.colorScheme.onSurfaceVariant),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          IconButton(
+            tooltip: '在该站点搜索',
+            icon: const Icon(Icons.search, size: 20),
+            onPressed: () => _openSourceSearch(g.source, _keyword),
+          ),
+          IconButton(
+            tooltip: collapsed ? '展开预览' : '折叠预览',
+            icon: Icon(
+              collapsed ? Icons.expand_more : Icons.expand_less,
+              size: 20,
+            ),
+            onPressed: () {
+              setState(() {
+                if (!_collapsed.remove(key)) _collapsed.add(key);
+              });
+            },
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _previewRow(ThemeData t, _SourceGroup g) {
+    const limit = 12;
+    final items = g.items.take(limit).toList();
+    return SizedBox(
+      height: 242,
+      child: ListView.separated(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.fromLTRB(16, 2, 16, 8),
+        itemCount: items.length + 1,
+        separatorBuilder: (_, __) => const SizedBox(width: 10),
+        itemBuilder: (context, i) {
+          if (i == items.length) {
+            return SizedBox(
+              width: 98,
+              child: _OpenSourceCard(
+                label: g.items.length > limit ? '查看全部' : '站内搜索',
+                onTap: () => _openSourceSearch(g.source, _keyword),
+              ),
+            );
+          }
+          final it = items[i];
+          return SizedBox(
+            width: 108,
+            child: SearchItemCard(
+              item: it,
+              onTap: () => Navigator.of(context).push(
+                MaterialPageRoute(
+                  builder: (_) => DetailPage(
+                    sourceKey: it.sourceKey,
+                    workId: it.id,
+                  ),
+                ),
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  void _openSourceSearch(Source source, String keyword) {
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => SourceSearchPage(
+          sourceKey: source.key,
+          initialKeyword: keyword,
+        ),
+      ),
+    );
+  }
+
+  Widget _coverGrid(List<SearchItem> items) {
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 4, 16, 10),
       child: LayoutBuilder(
@@ -744,7 +838,7 @@ class _SearchPageState extends State<SearchPage> {
               for (final it in items)
                 SizedBox(
                   width: w,
-                  child: _CoverCard(
+                  child: SearchItemCard(
                     item: it,
                     onTap: () => Navigator.of(context).push(
                       MaterialPageRoute(
@@ -776,10 +870,10 @@ class _SearchPageState extends State<SearchPage> {
       );
 }
 
-class _CoverCard extends StatelessWidget {
-  const _CoverCard({required this.item, required this.onTap});
+class _OpenSourceCard extends StatelessWidget {
+  const _OpenSourceCard({required this.label, required this.onTap});
 
-  final _CardData item;
+  final String label;
   final VoidCallback onTap;
 
   @override
@@ -788,44 +882,26 @@ class _CoverCard extends StatelessWidget {
     return InkWell(
       onTap: onTap,
       borderRadius: BorderRadius.circular(8),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          ClipRRect(
-            borderRadius: BorderRadius.circular(8),
-            child: AspectRatio(
-              aspectRatio: 2 / 3,
-              child: item.cover == null
-                  ? Container(
-                      color: t.colorScheme.surfaceContainerHighest,
-                      child: Icon(
-                        Icons.menu_book_outlined,
-                        size: 22,
-                        color: t.colorScheme.onSurfaceVariant,
-                      ),
-                    )
-                  : BookCover(
-                      url: item.cover,
-                      fit: BoxFit.cover,
-                      errorBuilder: (_) => Container(
-                        color: t.colorScheme.surfaceContainerHighest,
-                        child: Icon(
-                          Icons.broken_image_outlined,
-                          size: 22,
-                          color: t.colorScheme.onSurfaceVariant,
-                        ),
-                      ),
-                    ),
+      child: Container(
+        decoration: BoxDecoration(
+          color: t.colorScheme.surfaceContainerHighest.withValues(alpha: .35),
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(
+            color: t.colorScheme.outlineVariant.withValues(alpha: .45),
+          ),
+        ),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(Icons.search, size: 26, color: t.colorScheme.primary),
+            const SizedBox(height: 8),
+            Text(
+              label,
+              style: t.textTheme.labelMedium,
+              textAlign: TextAlign.center,
             ),
-          ),
-          const SizedBox(height: 6),
-          Text(
-            item.title,
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-            style: t.textTheme.bodySmall,
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }

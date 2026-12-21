@@ -48,7 +48,8 @@ class JsSource implements Source {
   FlutterQjs? _engine;
   JsBridge? _bridge;
   Future<void>? _booting;
-  List<String> _searchOptions = const [];
+  List<String> _searchDefaults = const [];
+  List<SourceSearchOption> _searchOptionGroups = const [];
 
   static final _classRe = RegExp(r'class\s+(\w+)\s+extends\s+ComicSource');
 
@@ -111,19 +112,68 @@ $script
       debugPrint('[js:$key] init 失败: $e');
     }
 
-    // 3) 记下搜索选项的默认值：源普遍直接读 options[0]，传空数组会拿出 undefined
+    // 3) 解析源自己的搜索选项：既保留默认值，也把选项标签交给站内搜索页。
     try {
       final opts = engine.evaluate('''(() => {
         const s = globalThis.__src.search;
-        if (!s || !s.optionList) return [];
+        if (!s || !Array.isArray(s.optionList)) return [];
         return s.optionList.map(g => {
-          if (g.default !== undefined && g.default !== null) return String(g.default);
-          const first = (g.options && g.options[0]) || "";
-          return String(first).split("-")[0];
+          const options = Array.isArray(g.options) ? g.options.map(o => {
+            if (typeof o === 'string') {
+              const i = o.indexOf('-');
+              if (i >= 0) return { value: o.substring(0, i), label: o.substring(i + 1) };
+              return { value: o, label: o };
+            }
+            if (o && typeof o === 'object') {
+              const v = (o.value === undefined || o.value === null) ? o : o.value;
+              const l = (o.label === undefined || o.label === null) ? v : o.label;
+              return { value: String(v), label: String(l) };
+            }
+            return { value: String(o), label: String(o) };
+          }) : [];
+          let def = g.default;
+          if (def === undefined || def === null) {
+            def = options.length ? options[0].value : '';
+          }
+          return {
+            label: (g.label === undefined || g.label === null) ? '' : String(g.label),
+            type: (g.type === undefined || g.type === null) ? 'select' : String(g.type),
+            options: options,
+            defaultValue: String(def)
+          };
         });
       })()''');
       if (opts is List) {
-        _searchOptions = opts.map((e) => '$e').toList();
+        final groups = <SourceSearchOption>[];
+        for (final rawGroup in opts) {
+          final g = _asMap(rawGroup);
+          if (g == null) continue;
+          final values = <SourceSearchOptionValue>[];
+          final rawOptions = g['options'];
+          if (rawOptions is List) {
+            for (final rawOption in rawOptions) {
+              final o = _asMap(rawOption);
+              if (o == null) continue;
+              final value = '${o['value'] ?? ''}';
+              final label = '${o['label'] ?? value}';
+              if (value.isNotEmpty) {
+                values.add(SourceSearchOptionValue(value, label));
+              }
+            }
+          }
+          var def = '${g['defaultValue'] ?? ''}';
+          if (values.isNotEmpty && !values.any((v) => v.value == def)) {
+            def = values.first.value;
+          }
+          groups.add(SourceSearchOption(
+            label: '${g['label'] ?? ''}',
+            type: '${g['type'] ?? 'select'}',
+            values: values,
+            defaultValue: def,
+          ));
+        }
+        _searchOptionGroups = groups;
+        _searchDefaults = [for (final g in groups) g.defaultValue];
       }
     } catch (e) {
       debugPrint('[js:$key] 读取搜索选项失败: $e');
@@ -166,23 +216,54 @@ $script
   Future<String?> declaredName() async => (await _get('name'))?.toString();
 
   @override
+  Future<List<SourceSearchOption>> searchOptions() async {
+    await _ensure();
+    return _searchOptionGroups;
+  }
+
+  @override
   Future<List<SearchItem>> search(String keyword, {int page = 1}) async {
+    final result = await searchPage(keyword, page: page);
+    return result.items;
+  }
+
+  @override
+  Future<SearchPageResult> searchPage(
+    String keyword, {
+    int page = 1,
+    List<String>? options,
+  }) async {
+    final opts = options ?? _searchDefaults;
     final res = await _call(
-        'globalThis.__src.search.load', [keyword, _searchOptions, page]);
+      'globalThis.__src.search.load',
+      [keyword, opts, page],
+    );
     final map = _asMap(res);
-    final comics = (map?['comics'] as List?) ?? const [];
-    return comics.map((e) {
+    final rawComics = map?['comics'] ?? (res is List ? res : null);
+    final comics = (rawComics as List?) ?? const [];
+    final items = <SearchItem>[];
+    for (final e in comics) {
       final c = _asMap(e) ?? const {};
-      return SearchItem(
+      final id = '${c['id'] ?? ''}';
+      if (id.isEmpty) continue;
+      items.add(SearchItem(
         sourceKey: key,
-        id: '${c['id'] ?? ''}',
+        id: id,
         title: '${c['title'] ?? ''}',
         cover: c['cover']?.toString(),
-        author: c['author']?.toString(),
+        author: (c['subTitle'] ?? c['subtitle'] ?? c['author'])?.toString(),
         description: c['description']?.toString(),
-        tags: ((c['tags'] as List?) ?? const []).map((t) => '$t').toList(),
-      );
-    }).where((e) => e.id.isNotEmpty).toList();
+        tags: _flattenTags(c['tags']),
+      ));
+    }
+    int? maxPage;
+    final rawMax = map?['maxPage'];
+    if (rawMax is num) {
+      maxPage = rawMax.ceil();
+    } else if (rawMax is String) {
+      maxPage = int.tryParse(rawMax);
+    }
+    return SearchPageResult(items: items, maxPage: maxPage);
   }
 
   @override
@@ -204,14 +285,25 @@ $script
     }
     chapters.sort((a, b) => a.index.compareTo(b.index));
 
+    final tagGroups = _tagGroups(map['tags'], map);
+    var author = map['subtitle']?.toString() ?? map['author']?.toString();
+    if (author == null || author.isEmpty) {
+      for (final group in tagGroups) {
+        if (group.key.toLowerCase() == 'author' && group.values.isNotEmpty) {
+          author = group.values.first;
+          break;
+        }
+      }
+    }
     return WorkDetail(
       sourceKey: key,
       id: id,
       title: '${map['title'] ?? ''}',
       cover: map['cover']?.toString(),
-      author: map['subtitle']?.toString() ?? map['author']?.toString(),
+      author: author,
       description: map['description']?.toString(),
       tags: _flattenTags(map['tags']),
+      tagGroups: tagGroups,
       chapters: chapters,
     );
   }
@@ -244,14 +336,55 @@ $script
     final out = <String>[];
     if (raw is Map) {
       for (final v in raw.values) {
-        if (v is List) {
-          out.addAll(v.map((e) => '$e'));
+        out.addAll(_stringList(v));
+      }
+    } else {
+      out.addAll(_stringList(raw));
+    }
+    return out;
+  }
+
+  List<TagGroup> _tagGroups(dynamic raw, Map<String, dynamic> map) {
+    final groups = <TagGroup>[];
+    if (raw is Map) {
+      for (final entry in raw.entries) {
+        final values = _stringList(entry.value);
+        if (values.isNotEmpty) {
+          groups.add(TagGroup(key: '${entry.key}', values: values));
         }
       }
     } else if (raw is List) {
-      out.addAll(raw.map((e) => '$e'));
+      final values = _stringList(raw);
+      if (values.isNotEmpty) {
+        groups.add(TagGroup(key: 'Tag', values: values));
+      }
     }
-    return out;
+    final update = map['updateTime'];
+    if (update != null) {
+      final value = '$update'.trim();
+      final hasUpdate = groups.any((g) {
+        final key = g.key.toLowerCase();
+        return key == 'update' || key == 'updatetime';
+      });
+      if (value.isNotEmpty && !hasUpdate) {
+        groups.add(TagGroup(key: 'Update', values: [value]));
+      }
+    }
+    return groups;
+  }
+
+  List<String> _stringList(dynamic raw) {
+    if (raw is List) {
+      final out = <String>[];
+      for (final item in raw) {
+        final text = '$item'.trim();
+        if (text.isNotEmpty) out.add(text);
+      }
+      return out;
+    }
+    if (raw == null) return const [];
+    final text = '$raw'.trim();
+    return text.isEmpty ? const [] : [text];
   }
 
   double? _parseIndex(String title) {
