@@ -4,7 +4,7 @@
 **不含任何内容源**——源由用户自行导入（JS 脚本 / 规则 JSON / 本地 / WebDAV）。
 
 - 目标平台：iPhone、iPad（无 Mac，iOS 由 GitHub Actions 构建）
-- 当前版本：**0.10.1**（本地 EPUB/TXT 书架 + 档案式阅读界面 + 横排翻页 + 漫画/小说分开搜索 + Legado 书源）
+- 当前版本：**0.10.2**（本地 EPUB/TXT 书架 + 档案式阅读界面 + 横排翻页 + 漫画/小说分开搜索 + Legado 书源）
 - 规划书：[docs/PLAN.md](docs/PLAN.md) · 源规范：[docs/SOURCE_SPEC.md](docs/SOURCE_SPEC.md) · 安装：[docs/IOS_INSTALL.md](docs/IOS_INSTALL.md) · 本地书库：[docs/LOCAL_LIBRARY.md](docs/LOCAL_LIBRARY.md)
 
 ## 在手机上先看一眼（Web 预览，无需签名）
