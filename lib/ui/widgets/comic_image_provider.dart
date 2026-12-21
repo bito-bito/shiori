@@ -74,6 +74,7 @@ class ComicImageProvider extends ImageProvider<ComicImageKey> {
     final client = _imageClient();
     final headers = <String, String>{};
     const skipped = {
+      'accept',
       'accept-encoding',
       'connection',
       'keep-alive',
@@ -87,6 +88,9 @@ class ComicImageProvider extends ImageProvider<ComicImageKey> {
       if (skipped.contains(entry.key.toLowerCase())) continue;
       headers[entry.key] = entry.value;
     }
+    // Flutter 的图片解码器不支持 AVIF；不让 CDN 按源的浏览器 Accept 协商成 AVIF。
+    headers['Accept'] =
+        'image/jpeg,image/png,image/gif,image/webp,*/*;q=0.5';
     if (!headers.keys.any((k) => k.toLowerCase() == 'user-agent')) {
       headers['User-Agent'] = _defaultImageUserAgent;
     }
