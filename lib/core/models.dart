@@ -111,10 +111,36 @@ sealed class ChapterContent {
   const ChapterContent();
 }
 
+/// 单张漫画图片的加载配置：源可以要求带请求头、换 URL 或还原乱序分块。
+class ComicImageConfig {
+  const ComicImageConfig({
+    this.url,
+    this.headers = const {},
+    this.scrambleBlocks = 0,
+  });
+
+  /// 可选：覆盖后的图片请求地址。
+  final String? url;
+
+  /// 源要求的图片请求头。
+  final Map<String, String> headers;
+
+  /// 把图片纵向切成 N 块后倒序排列（禁漫等源使用）；0/1 表示不做处理。
+  final int scrambleBlocks;
+
+  bool get hasOverrides =>
+      (url != null && url!.isNotEmpty) ||
+      headers.isNotEmpty ||
+      scrambleBlocks > 1;
+}
+
 class ComicContent extends ChapterContent {
-  const ComicContent(this.pages, {this.title});
+  const ComicContent(this.pages, {this.title, this.imageConfigs = const []});
   final List<String> pages;
   final String? title;
+
+  /// 与 [pages] 一一对应的图片配置，支持源返回的请求头与图片还原规则。
+  final List<ComicImageConfig> imageConfigs;
 }
 
 class NovelContent extends ChapterContent {

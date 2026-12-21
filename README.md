@@ -4,7 +4,7 @@
 **不含任何内容源**——源由用户自行导入（JS 脚本 / 规则 JSON / 本地 / WebDAV）。
 
 - 目标平台：iPhone、iPad（无 Mac，iOS 由 GitHub Actions 构建）
-- 当前版本：**0.11.1**（聚合搜索来源全选 + 源内分页搜索 + 搜索结果单行预览 + 站点标签分类与点标签搜索 + 本地 EPUB/TXT 书架 + 翻页阅读）
+- 当前版本：**0.11.2**（漫画图片分块还原 + 聚合搜索来源全选 + 源内分页搜索 + 搜索结果单行预览 + 站点标签分类与点标签搜索 + 本地 EPUB/TXT 书架 + 翻页阅读）
 - 规划书：[docs/PLAN.md](docs/PLAN.md) · 源规范：[docs/SOURCE_SPEC.md](docs/SOURCE_SPEC.md) · 安装：[docs/IOS_INSTALL.md](docs/IOS_INSTALL.md) · 本地书库：[docs/LOCAL_LIBRARY.md](docs/LOCAL_LIBRARY.md)
 
 ## 在手机上先看一眼（Web 预览，无需签名）
@@ -37,6 +37,12 @@ iPhone / iPad 用 **Safari** 打开该地址 → 分享 → **添加到主屏幕
 1/3 或底部箭头都能翻页，章末继续翻会进入下一章。
 界面布局参考了 [Wenku8_Flutter](https://github.com/mikufoxxx/Wenku8_Flutter)
 （B 站视频 BV1FeJe62Ers）的思路，本仓库未复制它的源码。
+
+## 漫画图片加载
+
+- 阅读器会读取 Venera 源 `onImageLoad` 返回的请求头、图片 URL 覆盖和 `modifyImage`。
+- 禁漫等把整张图纵向切成多块后倒序排列的源，会先还原图片再显示；连续滚动和翻页模式都生效。
+- 图片请求也走 App 的代理与超时设置。
 
 ## 搜索与站点标签
 

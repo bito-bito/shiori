@@ -8,6 +8,7 @@ import '../../kira/theme/novel_reader_theme.dart';
 import '../../sources/registry.dart';
 import '../../store/stores.dart';
 import '../widgets/book_cover.dart';
+import '../widgets/comic_image_provider.dart';
 import 'reader_settings_page.dart';
 
 class ReaderPage extends StatefulWidget {
@@ -475,8 +476,8 @@ class _ReaderPageState extends State<ReaderPage> {
         ? '-${s.fontSize}-${s.lineHeight}-${s.paragraphSpacing}-${s.contentWidth}-${s.fontFamily}-${s.lightThemeId}-${s.darkThemeId}-${s.ignoreBlankParagraphs}'
         : '';
     switch (content) {
-      case ComicContent(:final pages):
-        return _buildComic(t, pages);
+      case ComicContent(:final pages, :final imageConfigs):
+        return _buildComic(t, pages, imageConfigs);
       case NovelContent(:final blocks):
         return _NovelView(
           key: ValueKey('novel-${_chapter.id}$pagedKey'),
@@ -490,7 +491,11 @@ class _ReaderPageState extends State<ReaderPage> {
     }
   }
 
-  Widget _buildComic(ThemeData t, List<String> pages) {
+  Widget _buildComic(
+    ThemeData t,
+    List<String> pages,
+    List<ComicImageConfig> configs,
+  ) {
     if (pages.isEmpty) {
       return const Center(child: Text('这一话没有图片'));
     }
@@ -504,6 +509,7 @@ class _ReaderPageState extends State<ReaderPage> {
         controller: _comicPageController,
         itemCount: pages.length,
         itemBuilder: (context, i) {
+          final config = i < configs.length ? configs[i] : null;
           return GestureDetector(
             behavior: HitTestBehavior.opaque,
             onTapUp: (d) {
@@ -520,7 +526,12 @@ class _ReaderPageState extends State<ReaderPage> {
               child: Padding(
                 padding: EdgeInsets.symmetric(horizontal: margin),
                 child: SizedBox.expand(
-                  child: _ReaderImage(url: pages[i], index: i, contain: true),
+                  child: _ReaderImage(
+                    url: pages[i],
+                    index: i,
+                    contain: true,
+                    config: config,
+                  ),
                 ),
               ),
             ),
@@ -531,10 +542,13 @@ class _ReaderPageState extends State<ReaderPage> {
     return ListView.builder(
       padding: EdgeInsets.zero,
       itemCount: pages.length,
-      itemBuilder: (context, i) => Padding(
-        padding: EdgeInsets.symmetric(horizontal: margin),
-        child: _ReaderImage(url: pages[i], index: i),
-      ),
+      itemBuilder: (context, i) {
+        final config = i < configs.length ? configs[i] : null;
+        return Padding(
+          padding: EdgeInsets.symmetric(horizontal: margin),
+          child: _ReaderImage(url: pages[i], index: i, config: config),
+        );
+      },
     );
   }
 
@@ -558,46 +572,107 @@ class _ReaderImage extends StatelessWidget {
     required this.url,
     required this.index,
     this.contain = false,
+    this.config,
   });
 
   final String url;
   final int index;
   final bool contain;
+  final ComicImageConfig? config;
 
   @override
   Widget build(BuildContext context) {
     final t = Theme.of(context);
-    return Stack(
-      children: [
-        Image.network(
-          url,
-          fit: contain ? BoxFit.contain : BoxFit.fitWidth,
-          width: contain ? null : double.infinity,
-          loadingBuilder: (context, child, progress) {
-            if (progress == null) return child;
-            return AspectRatio(
-              aspectRatio: 2 / 3,
-              child: Center(
-                child: SizedBox(
-                  width: 22,
-                  height: 22,
-                  child: CircularProgressIndicator(
-                    strokeWidth: 2,
-                    value: progress.expectedTotalBytes == null
-                        ? null
-                        : progress.cumulativeBytesLoaded /
-                            progress.expectedTotalBytes!,
-                  ),
-                ),
-              ),
-            );
-          },
-          errorBuilder: (_, __, ___) => Container(
-            height: 240,
-            color: t.colorScheme.surfaceContainerHighest,
-            child: const Center(child: Text('图片加载失败')),
+    final meta = config;
+    final overrideUrl = meta?.url;
+    final fetchUrl =
+        (overrideUrl != null && overrideUrl.isNotEmpty) ? overrideUrl : url;
+    final ImageProvider? provider = (meta != null && meta.hasOverrides)
+        ? ComicImageProvider(
+            url: fetchUrl,
+            headers: meta.headers,
+            scrambleBlocks: meta.scrambleBlocks,
+          )
+        : null;
+    final fit = contain ? BoxFit.contain : BoxFit.fitWidth;
+    final width = contain ? null : double.infinity;
+
+    Widget loadingBuilder(
+      BuildContext context,
+      Widget child,
+      ImageChunkEvent? progress,
+    ) {
+      if (progress == null) return child;
+      return AspectRatio(
+        aspectRatio: 2 / 3,
+        child: Center(
+          child: SizedBox(
+            width: 22,
+            height: 22,
+            child: CircularProgressIndicator(
+              strokeWidth: 2,
+              value: progress.expectedTotalBytes == null
+                  ? null
+                  : progress.cumulativeBytesLoaded /
+                      progress.expectedTotalBytes!,
+            ),
           ),
         ),
+      );
+    }
+
+    Widget frameBuilder(
+      BuildContext context,
+      Widget child,
+      int? frame,
+      bool wasSynchronouslyLoaded,
+    ) {
+      if (wasSynchronouslyLoaded || frame != null) return child;
+      return const AspectRatio(
+        aspectRatio: 2 / 3,
+        child: Center(
+          child: SizedBox(
+            width: 22,
+            height: 22,
+            child: CircularProgressIndicator(strokeWidth: 2),
+          ),
+        ),
+      );
+    }
+
+    Widget errorBuilder(
+      BuildContext context,
+      Object error,
+      StackTrace? stackTrace,
+    ) {
+      return Container(
+        height: 240,
+        color: t.colorScheme.surfaceContainerHighest,
+        child: const Center(child: Text('图片加载失败')),
+      );
+    }
+
+    final Widget image = provider == null
+        ? Image.network(
+            url,
+            fit: fit,
+            width: width,
+            loadingBuilder: loadingBuilder,
+            frameBuilder: frameBuilder,
+            errorBuilder: errorBuilder,
+          )
+        : Image(
+            image: provider,
+            fit: fit,
+            width: width,
+            loadingBuilder: loadingBuilder,
+            frameBuilder: frameBuilder,
+            errorBuilder: errorBuilder,
+          );
+
+    return Stack(
+      children: [
+        image,
         Positioned(
           right: 10,
           top: 10,

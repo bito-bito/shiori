@@ -50,6 +50,7 @@ class JsSource implements Source {
   Future<void>? _booting;
   List<String> _searchDefaults = const [];
   List<SourceSearchOption> _searchOptionGroups = const [];
+  bool _hasOnImageLoad = false;
 
   static final _classRe = RegExp(r'class\s+(\w+)\s+extends\s+ComicSource');
 
@@ -177,6 +178,16 @@ $script
       }
     } catch (e) {
       debugPrint('[js:$key] 读取搜索选项失败: $e');
+    }
+
+    // 4) 有没有声明图片加载配置（请求头 / 图片还原脚本）。
+    try {
+      _hasOnImageLoad = engine.evaluate('''(() => {
+        const c = globalThis.__src && globalThis.__src.comic;
+        return !!(c && typeof c.onImageLoad === 'function');
+      })()''') == true;
+    } catch (_) {
+      _hasOnImageLoad = false;
     }
 
     _engine = engine;
@@ -313,7 +324,15 @@ $script
     final res = await _call('globalThis.__src.comic.loadEp', [detailId, chapterId]);
     final map = _asMap(res);
     final images = ((map?['images'] as List?) ?? const []).map((e) => '$e').toList();
-    return ComicContent(images);
+    if (!_hasOnImageLoad) {
+      return ComicContent(images);
+    }
+    final imageConfigs = <ComicImageConfig>[];
+    for (final url in images) {
+      final cfg = await imageConfig(url, detailId, chapterId);
+      imageConfigs.add(_parseImageConfig(cfg, url));
+    }
+    return ComicContent(images, imageConfigs: imageConfigs);
   }
 
   /// 给图片加载用的额外配置（headers / referer 之类）。
@@ -324,6 +343,48 @@ $script
     } catch (_) {
       return null;
     }
+  }
+
+  ComicImageConfig _parseImageConfig(
+    Map<String, dynamic>? cfg,
+    String originalUrl,
+  ) {
+    if (cfg == null) return const ComicImageConfig();
+
+    final headers = <String, String>{};
+    final rawHeaders = cfg['headers'];
+    if (rawHeaders is Map) {
+      for (final entry in rawHeaders.entries) {
+        final value = entry.value;
+        if (value != null) headers['${entry.key}'] = '$value';
+      }
+    }
+
+    String? overrideUrl;
+    final rawUrl = cfg['url']?.toString().trim();
+    if (rawUrl != null && rawUrl.isNotEmpty && rawUrl != originalUrl) {
+      final parsed = Uri.tryParse(rawUrl);
+      if (parsed == null || parsed.hasScheme) {
+        overrideUrl = rawUrl;
+      } else {
+        final base = Uri.tryParse(originalUrl);
+        overrideUrl = base?.resolve(rawUrl).toString() ?? rawUrl;
+      }
+    }
+
+    var scrambleBlocks = 0;
+    final modifyImage = cfg['modifyImage'];
+    if (modifyImage is String && modifyImage.contains('fillImageRangeAt')) {
+      final match = RegExp(r'const\s+num\s*=\s*(\d+)').firstMatch(modifyImage);
+      final value = match == null ? null : int.tryParse(match.group(1)!);
+      if (value != null && value > 1) scrambleBlocks = value;
+    }
+
+    return ComicImageConfig(
+      url: overrideUrl,
+      headers: headers,
+      scrambleBlocks: scrambleBlocks,
+    );
   }
 
   Map<String, dynamic>? _asMap(dynamic v) {
