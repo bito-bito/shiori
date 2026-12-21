@@ -1,7 +1,7 @@
 name: shiori
 description: "栞 / Shiori — 漫画与轻小说聚合阅读器"
 publish_to: "none"
-version: 0.10.0+17
+version: 0.10.1+18
 
 environment:
   sdk: ">=3.8.0 <4.0.0"

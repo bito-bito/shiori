@@ -4,7 +4,7 @@
 **不含任何内容源**——源由用户自行导入（JS 脚本 / 规则 JSON / 本地 / WebDAV）。
 
 - 目标平台：iPhone、iPad（无 Mac，iOS 由 GitHub Actions 构建）
-- 当前版本：**0.10.0**（本地 EPUB/TXT 书架 + 档案式阅读界面 + 漫画/小说分开搜索 + Legado 书源）
+- 当前版本：**0.10.1**（本地 EPUB/TXT 书架 + 档案式阅读界面 + 横排翻页 + 漫画/小说分开搜索 + Legado 书源）
 - 规划书：[docs/PLAN.md](docs/PLAN.md) · 源规范：[docs/SOURCE_SPEC.md](docs/SOURCE_SPEC.md) · 安装：[docs/IOS_INSTALL.md](docs/IOS_INSTALL.md) · 本地书库：[docs/LOCAL_LIBRARY.md](docs/LOCAL_LIBRARY.md)
 
 ## 在手机上先看一眼（Web 预览，无需签名）
@@ -33,6 +33,8 @@ iPhone / iPad 用 **Safari** 打开该地址 → 分享 → **添加到主屏幕
 小说阅读页按「档案式排版」重做：顶部是书名和 `READ / 来源`，正文上方是
 `第 N 章` + `CH.xxx / TEXT` 和章节大标题，正文默认使用衬线体和米色纸张，
 底部提供上一章 / 目录 / 下一章，顶部有收藏和 `AA` 排版设置。
+`AA → 阅读模式` 可在上下滚动和横向翻页之间切换：翻页模式下左右滑动、点按页面左右
+1/3 或底部箭头都能翻页，章末继续翻会进入下一章。
 界面布局参考了 [Wenku8_Flutter](https://github.com/mikufoxxx/Wenku8_Flutter)
 （B 站视频 BV1FeJe62Ers）的思路，本仓库未复制它的源码。
 

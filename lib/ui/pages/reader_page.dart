@@ -1,3 +1,5 @@
+import 'dart:ui' show TextScaler;
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -44,6 +46,8 @@ class _ReaderPageState extends State<ReaderPage> {
   late ChapterInfo _chapter;
   int _loadSeq = 0;
   bool _turning = false;
+  final GlobalKey<_NovelPagedViewState> _pagedViewKey =
+      GlobalKey<_NovelPagedViewState>();
 
   @override
   void initState() {
@@ -137,9 +141,6 @@ class _ReaderPageState extends State<ReaderPage> {
         _loading = false;
         _error = null;
       });
-      try {
-        await _recordProgress();
-      } catch (_) {}
     } catch (e) {
       if (!mounted || seq != _loadSeq) return;
       setState(() {
@@ -200,6 +201,7 @@ class _ReaderPageState extends State<ReaderPage> {
     if (source == null) return;
     final seq = ++_loadSeq;
     setState(() {
+      _chapter = target;
       _turning = true;
       _loading = true;
       _error = null;
@@ -208,14 +210,16 @@ class _ReaderPageState extends State<ReaderPage> {
       final c = await source.loadChapter(widget.detailId, target.id);
       if (!mounted || seq != _loadSeq) return;
       setState(() {
-        _chapter = target;
         _content = c;
         _loading = false;
-        _turning = false;
       });
       try {
         await _recordProgress();
       } catch (_) {}
+      if (!mounted || seq != _loadSeq) return;
+      setState(() {
+        _turning = false;
+      });
     } catch (e) {
       if (!mounted || seq != _loadSeq) return;
       setState(() {
@@ -378,6 +382,28 @@ class _ReaderPageState extends State<ReaderPage> {
     final hasPrev = idx > 0;
     final hasNext = idx >= 0 && idx < widget.chapters.length - 1;
     final busy = _loading || _turning;
+    final paged = _novelSettings.mode == NovelReaderMode.paged;
+
+    void goBack() {
+      if (paged) {
+        final pagedState = _pagedViewKey.currentState;
+        if (pagedState != null && pagedState.turnPage(-1)) return;
+      }
+      if (idx > 0) _goChapter(idx - 1);
+    }
+
+    void goForward() {
+      if (paged) {
+        final pagedState = _pagedViewKey.currentState;
+        if (pagedState != null && pagedState.turnPage(1)) return;
+      }
+      if (idx >= 0 && idx < widget.chapters.length - 1) {
+        _goChapter(idx + 1);
+      }
+    }
+
+    final canPrev = paged ? true : hasPrev;
+    final canNext = paged ? true : hasNext;
     return SafeArea(
       top: false,
       child: Padding(
@@ -385,13 +411,12 @@ class _ReaderPageState extends State<ReaderPage> {
         child: Row(
           children: [
             IconButton(
-              tooltip: '上一章',
+              tooltip: paged ? '上一页' : '上一章',
               icon: Icon(
                 Icons.arrow_back,
-                color: fg.withValues(alpha: hasPrev && !busy ? .7 : .22),
+                color: fg.withValues(alpha: canPrev && !busy ? .7 : .22),
               ),
-              onPressed:
-                  hasPrev && !busy ? () => _goChapter(idx - 1) : null,
+              onPressed: canPrev && !busy ? goBack : null,
             ),
             const Spacer(),
             IconButton(
@@ -404,13 +429,12 @@ class _ReaderPageState extends State<ReaderPage> {
             ),
             const Spacer(),
             IconButton(
-              tooltip: '下一章',
+              tooltip: paged ? '下一页' : '下一章',
               icon: Icon(
                 Icons.arrow_forward,
-                color: fg.withValues(alpha: hasNext && !busy ? .7 : .22),
+                color: fg.withValues(alpha: canNext && !busy ? .7 : .22),
               ),
-              onPressed:
-                  hasNext && !busy ? () => _goChapter(idx + 1) : null,
+              onPressed: canNext && !busy ? goForward : null,
             ),
           ],
         ),
@@ -448,17 +472,22 @@ class _ReaderPageState extends State<ReaderPage> {
   }
 
   Widget _buildContent(ThemeData t, ChapterContent content) {
+    final s = _novelSettings;
+    final pagedKey = s.mode == NovelReaderMode.paged
+        ? '-${s.fontSize}-${s.lineHeight}-${s.paragraphSpacing}-${s.contentWidth}-${s.fontFamily}-${s.lightThemeId}-${s.darkThemeId}-${s.ignoreBlankParagraphs}'
+        : '';
     switch (content) {
       case ComicContent(:final pages):
         return _buildComic(t, pages);
       case NovelContent(:final blocks):
         return _NovelView(
-          key: ValueKey('novel-${_chapter.id}'),
+          key: ValueKey('novel-${_chapter.id}$pagedKey'),
           blocks: blocks,
           settings: _novelSettings,
           chapterTitle: _chapter.title,
           chapterIndex: _chapterIndex >= 0 ? _chapterIndex : null,
           chapterGroup: _chapter.group,
+          pagedKey: _pagedViewKey,
         );
     }
   }
@@ -599,6 +628,7 @@ class _NovelView extends StatelessWidget {
     required this.chapterTitle,
     this.chapterIndex,
     this.chapterGroup,
+    this.pagedKey,
   });
 
   final List<Block> blocks;
@@ -606,6 +636,7 @@ class _NovelView extends StatelessWidget {
   final String chapterTitle;
   final int? chapterIndex;
   final String? chapterGroup;
+  final GlobalKey<_NovelPagedViewState>? pagedKey;
 
   @override
   Widget build(BuildContext context) {
@@ -653,7 +684,7 @@ class _NovelView extends StatelessWidget {
         'serif',
       ],
     );
-    final labelStyle = t.textTheme.labelSmall?.copyWith(
+    final labelStyle = (t.textTheme.labelSmall ?? const TextStyle()).copyWith(
       color: fg.withValues(alpha: .52),
       fontSize: 11,
       letterSpacing: 1.1,
@@ -665,34 +696,34 @@ class _NovelView extends StatelessWidget {
       fontWeight: FontWeight.w700,
       height: 1.35,
     );
+    final leftLabel = _novelLeftLabel(chapterGroup, chapterIndex);
+    final rightLabel = _novelRightLabel(chapterIndex);
 
-    final header = Padding(
-      padding: const EdgeInsets.only(bottom: 4),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Text(
-                (chapterGroup ?? '').trim().isNotEmpty
-                    ? chapterGroup!.trim()
-                    : (chapterIndex == null
-                        ? ''
-                        : '第 ${chapterIndex! + 1} 章'),
-                style: labelStyle,
-              ),
-              const Spacer(),
-              Text(
-                'CH.${((chapterIndex ?? 0) + 1).toString().padLeft(3, '0')} / TEXT',
-                style: labelStyle,
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          Text(chapterTitle, style: chapterTitleStyle),
-          const SizedBox(height: 22),
-        ],
-      ),
+    if (settings.mode == NovelReaderMode.paged) {
+      return _NovelPagedView(
+        key: pagedKey,
+        blocks: visible,
+        settings: settings,
+        textStyle: textStyle,
+        labelStyle: labelStyle,
+        titleStyle: chapterTitleStyle,
+        chapterTitle: chapterTitle,
+        leftLabel: leftLabel,
+        rightLabel: rightLabel,
+      );
+    }
+
+    final header = _novelHeaderWidget(
+      title: chapterTitle,
+      left: leftLabel,
+      right: rightLabel,
+      labelStyle: labelStyle,
+      titleStyle: chapterTitleStyle,
+    );
+    final headingStyle = textStyle.copyWith(
+      fontSize: settings.fontSize + 2,
+      fontWeight: FontWeight.w600,
+      height: 1.5,
     );
 
     return Container(
@@ -725,11 +756,7 @@ class _NovelView extends StatelessWidget {
                     ),
                     child: Text(
                       b.text ?? '',
-                      style: textStyle.copyWith(
-                        fontSize: settings.fontSize + 2,
-                        fontWeight: FontWeight.w600,
-                        height: 1.5,
-                      ),
+                      style: headingStyle,
                     ),
                   );
                 default:
@@ -747,5 +774,487 @@ class _NovelView extends StatelessWidget {
         ),
       ),
     );
+  }
+}
+
+String _novelLeftLabel(String? group, int? index) {
+  final g = (group ?? '').trim();
+  if (g.isNotEmpty) return g;
+  return index == null ? '' : '第 ${index + 1} 章';
+}
+
+String _novelRightLabel(int? index) =>
+    'CH.${((index ?? 0) + 1).toString().padLeft(3, '0')} / TEXT';
+
+Widget _novelHeaderWidget({
+  required String title,
+  required String left,
+  required String right,
+  required TextStyle labelStyle,
+  required TextStyle titleStyle,
+}) {
+  return Padding(
+    padding: const EdgeInsets.only(bottom: 4),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                left,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: labelStyle,
+              ),
+            ),
+            const SizedBox(width: 12),
+            Text(right, maxLines: 1, style: labelStyle),
+          ],
+        ),
+        const SizedBox(height: 12),
+        Text(
+          title,
+          maxLines: 3,
+          overflow: TextOverflow.ellipsis,
+          style: titleStyle,
+        ),
+        const SizedBox(height: 22),
+      ],
+    ),
+  );
+}
+
+double _measureTextHeight(
+  String text,
+  TextStyle style, {
+  required double maxWidth,
+  required TextScaler textScaler,
+  required TextDirection textDirection,
+  int? maxLines,
+  TextOverflow? overflow,
+  TextAlign? textAlign,
+}) {
+  if (text.isEmpty) return 0;
+  final painter = TextPainter(
+    text: TextSpan(text: text, style: style),
+    textDirection: textDirection,
+    textScaler: textScaler,
+    maxLines: maxLines,
+    ellipsis: overflow == TextOverflow.ellipsis ? '…' : null,
+    textAlign: textAlign ?? TextAlign.start,
+  )..layout(maxWidth: maxWidth);
+  final height = painter.height;
+  painter.dispose();
+  return height;
+}
+
+class _PagedText {
+  const _PagedText({
+    required this.text,
+    required this.style,
+    required this.textAlign,
+    required this.topSpacing,
+    required this.bottomSpacing,
+  });
+
+  final String text;
+  final TextStyle style;
+  final TextAlign textAlign;
+  final double topSpacing;
+  final double bottomSpacing;
+}
+
+class _NovelPage {
+  const _NovelPage({this.lines = const [], this.imageUrl});
+
+  final List<_PagedText> lines;
+  final String? imageUrl;
+}
+
+/// 翻页模式：用 TextPainter 按当前字号/行距/页宽把章节切成页面。
+class _NovelPagedView extends StatefulWidget {
+  const _NovelPagedView({
+    super.key,
+    required this.blocks,
+    required this.settings,
+    required this.textStyle,
+    required this.labelStyle,
+    required this.titleStyle,
+    required this.chapterTitle,
+    required this.leftLabel,
+    required this.rightLabel,
+  });
+
+  final List<Block> blocks;
+  final NovelReaderSettings settings;
+  final TextStyle textStyle;
+  final TextStyle labelStyle;
+  final TextStyle titleStyle;
+  final String chapterTitle;
+  final String leftLabel;
+  final String rightLabel;
+
+  @override
+  State<_NovelPagedView> createState() => _NovelPagedViewState();
+}
+
+class _NovelPagedViewState extends State<_NovelPagedView> {
+  final PageController _controller = PageController();
+  int _pageCount = 0;
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  /// 供阅读器底部箭头调用；返回 false 表示已经到本章最后一页/第一页。
+  bool turnPage(int delta) {
+    if (!_controller.hasClients || _pageCount <= 0) return false;
+    final current = (_controller.page ?? 0).round();
+    final target = current + delta;
+    if (target < 0 || target >= _pageCount) return false;
+    if (widget.settings.instantPageTurn) {
+      _controller.jumpToPage(target);
+    } else {
+      _controller.animateToPage(
+        target,
+        duration: const Duration(milliseconds: 240),
+        curve: Curves.easeOutCubic,
+      );
+    }
+    HapticFeedback.selectionClick();
+    return true;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context);
+    final textScaler = MediaQuery.textScalerOf(context);
+    final textDirection = Directionality.of(context);
+    final header = _novelHeaderWidget(
+      title: widget.chapterTitle,
+      left: widget.leftLabel,
+      right: widget.rightLabel,
+      labelStyle: widget.labelStyle,
+      titleStyle: widget.titleStyle,
+    );
+
+    return Container(
+      color: t.scaffoldBackgroundColor,
+      child: Center(
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxWidth: widget.settings.contentWidth),
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final pageWidth = constraints.maxWidth;
+              final textWidth = (pageWidth - 44).clamp(0.0, double.infinity);
+              const topPadding = 10.0;
+              const bottomPadding = 28.0;
+              final labelHeight = _measureTextHeight(
+                '第 1 章',
+                widget.labelStyle,
+                maxWidth: textWidth,
+                textScaler: textScaler,
+                textDirection: textDirection,
+                maxLines: 1,
+              );
+              final titleHeight = _measureTextHeight(
+                widget.chapterTitle,
+                widget.titleStyle,
+                maxWidth: textWidth,
+                textScaler: textScaler,
+                textDirection: textDirection,
+                maxLines: 3,
+                overflow: TextOverflow.ellipsis,
+              );
+              final headerHeight = labelHeight + 12 + titleHeight + 22 + 4;
+              final paginator = _NovelPaginator(
+                settings: widget.settings,
+                textStyle: widget.textStyle,
+                textWidth: textWidth,
+                contentHeight: constraints.maxHeight - topPadding - bottomPadding,
+                headerHeight: headerHeight,
+                textScaler: textScaler,
+                textDirection: textDirection,
+              );
+              final pages = paginator.paginate(widget.blocks);
+              _pageCount = pages.length;
+
+              if (_controller.hasClients) {
+                final current = (_controller.page ?? 0).round();
+                if (current >= pages.length) {
+                  WidgetsBinding.instance.addPostFrameCallback((_) {
+                    if (mounted && _controller.hasClients) {
+                      _controller.jumpToPage(pages.length - 1);
+                    }
+                  });
+                }
+              }
+
+              return PageView.builder(
+                controller: _controller,
+                itemCount: pages.length,
+                itemBuilder: (context, index) {
+                  final page = pages[index];
+                  final isFirst = index == 0;
+                  final Widget pageBody;
+                  if (page.imageUrl != null) {
+                    pageBody = Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        if (isFirst) header,
+                        Expanded(
+                          child: Center(
+                            child: BookCover(
+                              url: page.imageUrl,
+                              fit: BoxFit.contain,
+                              errorBuilder: (_) => const SizedBox.shrink(),
+                            ),
+                          ),
+                        ),
+                      ],
+                    );
+                  } else {
+                    pageBody = Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        if (isFirst) header,
+                        for (final line in page.lines)
+                          Padding(
+                            padding: EdgeInsets.only(
+                              top: line.topSpacing,
+                              bottom: line.bottomSpacing,
+                            ),
+                            child: Text(
+                              line.text,
+                              style: line.style,
+                              textAlign: line.textAlign,
+                            ),
+                          ),
+                      ],
+                    );
+                  }
+
+                  return GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTapUp: (details) {
+                      if (details.localPosition.dx < pageWidth / 3) {
+                        turnPage(-1);
+                      } else if (details.localPosition.dx > pageWidth * 2 / 3) {
+                        turnPage(1);
+                      }
+                    },
+                    child: Stack(
+                      children: [
+                        Positioned.fill(
+                          child: Padding(
+                            padding: const EdgeInsets.fromLTRB(22, 10, 22, 28),
+                            child: pageBody,
+                          ),
+                        ),
+                        Positioned(
+                          right: 22,
+                          bottom: 8,
+                          child: Text(
+                            '${index + 1} / ${pages.length}',
+                            style: widget.labelStyle,
+                          ),
+                        ),
+                      ],
+                    ),
+                  );
+                },
+              );
+            },
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _NovelPaginator {
+  _NovelPaginator({
+    required this.settings,
+    required this.textStyle,
+    required this.textWidth,
+    required this.contentHeight,
+    required this.headerHeight,
+    required this.textScaler,
+    required this.textDirection,
+  });
+
+  final NovelReaderSettings settings;
+  final TextStyle textStyle;
+  final double textWidth;
+  final double contentHeight;
+  final double headerHeight;
+  final TextScaler textScaler;
+  final TextDirection textDirection;
+
+  late final TextStyle _headingStyle = textStyle.copyWith(
+    fontSize: settings.fontSize + 2,
+    fontWeight: FontWeight.w600,
+    height: 1.5,
+  );
+
+  List<_NovelPage> paginate(List<Block> blocks) {
+    final pages = <_NovelPage>[];
+    var current = <_PagedText>[];
+    var used = 0.0;
+
+    double budgetFor(int pageIndex) =>
+        contentHeight - (pageIndex == 0 ? headerHeight : 0) - 2.0;
+
+    var budget = budgetFor(0);
+
+    void flushPage() {
+      if (current.isNotEmpty) {
+        pages.add(_NovelPage(lines: current));
+        current = <_PagedText>[];
+      }
+      used = 0;
+      budget = budgetFor(pages.length);
+    }
+
+    for (final b in blocks) {
+      if (b.type == 'img') {
+        if (current.isNotEmpty) {
+          pages.add(_NovelPage(lines: current));
+          current = <_PagedText>[];
+        }
+        pages.add(_NovelPage(imageUrl: b.url ?? ''));
+        used = 0;
+        budget = budgetFor(pages.length);
+        continue;
+      }
+      final raw = b.text ?? '';
+      if (raw.trim().isEmpty) continue;
+      final isHeading = b.type == 'h';
+      final style = isHeading ? _headingStyle : textStyle;
+      final align = isHeading ? TextAlign.start : TextAlign.justify;
+      final blockTop = isHeading ? settings.fontSize * 0.6 : 0.0;
+      final blockBottom = settings.paragraphSpacing;
+      var remaining = raw;
+      var firstChunk = true;
+
+      while (remaining.isNotEmpty) {
+        final top = firstChunk ? blockTop : 0.0;
+        final avail = budget - used;
+        final fullHeight = _measure(remaining, style, align);
+        if (fullHeight + top + blockBottom <= avail) {
+          current.add(_PagedText(
+            text: remaining,
+            style: style,
+            textAlign: align,
+            topSpacing: top,
+            bottomSpacing: blockBottom,
+          ));
+          used += fullHeight + top + blockBottom;
+          break;
+        }
+
+        final prefixBudget = avail - top - blockBottom;
+        String? prefix;
+        if (prefixBudget > 0) {
+          prefix = _largestPrefix(remaining, style, align, prefixBudget);
+        }
+        if (prefix != null &&
+            prefix.isNotEmpty &&
+            prefix.length < remaining.length) {
+          final h = _measure(prefix, style, align);
+          current.add(_PagedText(
+            text: prefix,
+            style: style,
+            textAlign: align,
+            topSpacing: top,
+            bottomSpacing: blockBottom,
+          ));
+          used += h + top + blockBottom;
+          remaining = remaining.substring(prefix.length);
+          firstChunk = false;
+          flushPage();
+          continue;
+        }
+
+        if (current.isEmpty) {
+          // 第一页有章节头，可能连一行正文都放不下：先放一个只有页眉的
+          // 第一页，把正文留到下一页；后面页面若仍然放不下（极小的页高），
+          // 直接放整段以避免死循环。
+          if (pages.isEmpty) {
+            pages.add(const _NovelPage());
+            used = 0;
+            budget = budgetFor(pages.length);
+            continue;
+          }
+          current.add(_PagedText(
+            text: remaining,
+            style: style,
+            textAlign: align,
+            topSpacing: top,
+            bottomSpacing: blockBottom,
+          ));
+          used += fullHeight + top + blockBottom;
+          flushPage();
+          remaining = '';
+          break;
+        }
+        flushPage();
+      }
+    }
+
+    if (current.isNotEmpty) pages.add(_NovelPage(lines: current));
+    if (pages.isEmpty) pages.add(const _NovelPage());
+    return pages;
+  }
+
+  double _measure(String text, TextStyle style, TextAlign align) =>
+      _measureTextHeight(
+        text,
+        style,
+        maxWidth: textWidth,
+        textScaler: textScaler,
+        textDirection: textDirection,
+        textAlign: align,
+      );
+
+  String? _largestPrefix(
+    String text,
+    TextStyle style,
+    TextAlign align,
+    double maxHeight,
+  ) {
+    if (maxHeight <= 0 || text.isEmpty) return null;
+    if (_measure(text, style, align) <= maxHeight) return text;
+    var lo = 1;
+    var hi = text.length - 1;
+    var best = 0;
+    while (lo <= hi) {
+      final mid = (lo + hi) >> 1;
+      var cut = mid;
+      if (cut > 0 && cut < text.length) {
+        final unit = text.codeUnitAt(cut - 1);
+        if (unit >= 0xD800 && unit <= 0xDBFF) cut -= 1;
+      }
+      if (cut <= 0) {
+        lo = mid + 1;
+        continue;
+      }
+      final h = _measure(text.substring(0, cut), style, align);
+      if (h <= maxHeight) {
+        best = cut;
+        lo = mid + 1;
+      } else {
+        hi = mid - 1;
+      }
+    }
+    if (best <= 0) return null;
+    if (best < text.length) {
+      final unit = text.codeUnitAt(best - 1);
+      if (unit >= 0xD800 && unit <= 0xDBFF) best -= 1;
+    }
+    return best <= 0 ? null : text.substring(0, best);
   }
 }
