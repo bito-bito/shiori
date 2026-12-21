@@ -71,7 +71,7 @@ class _SourcesPageState extends State<SourcesPage> {
                 _sectionTitle(t, '网络'),
                 _networkTile(t),
                 const SizedBox(height: 18),
-                _sectionTitle(t, 'AI 搜索'),
+                _sectionTitle(t, 'AI 助手'),
                 _aiTile(t),
                 const SizedBox(height: 18),
                 _sectionTitle(t, 'Legado 书源'),
@@ -330,7 +330,7 @@ class _SourcesPageState extends State<SourcesPage> {
     final subtitle = !ai.hasKey
         ? '未配置 · 点击填写 DeepSeek API Key'
         : ai.enabled
-            ? '已启用 · ${ai.model}'
+            ? '已启用 · ${ai.model}${ai.rerankEnabled ? ' · 重排开' : ' · 重排关'}'
             : '已关闭 · ${ai.model}';
     return InkWell(
       borderRadius: BorderRadius.circular(12),
@@ -354,7 +354,7 @@ class _SourcesPageState extends State<SourcesPage> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text('DeepSeek 搜索助手', style: t.textTheme.titleSmall),
+                  Text('DeepSeek 助手', style: t.textTheme.titleSmall),
                   const SizedBox(height: 2),
                   Text(
                     subtitle,

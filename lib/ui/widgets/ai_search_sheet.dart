@@ -32,6 +32,7 @@ class _AiSearchSheetState extends State<AiSearchSheet> {
     '找几部男主复仇的漫画',
     '碧蓝档案同人，优先禁漫',
     '校园恋爱轻小说',
+    '按总排行找热门漫画',
   ];
 
   @override
@@ -105,6 +106,14 @@ class _AiSearchSheetState extends State<AiSearchSheet> {
     ];
   }
 
+  List<String> _preferredNames(AiSearchPlan plan) {
+    final known = {for (final source in widget.sources) source.key: source.name};
+    return [
+      for (final key in plan.preferredSourceKeys)
+        if (known.containsKey(key)) known[key]!,
+    ];
+  }
+
   void _fallbackToRawQuery() {
     final query = _controller.text.trim();
     if (query.isEmpty) return;
@@ -124,6 +133,8 @@ class _AiSearchSheetState extends State<AiSearchSheet> {
     final media = MediaQuery.of(context);
     final plan = _plan;
     final sourceNames = plan == null ? const <String>[] : _sourceNames(plan);
+    final preferredNames =
+        plan == null ? const <String>[] : _preferredNames(plan);
 
     return SafeArea(
       child: Padding(
@@ -252,9 +263,13 @@ class _AiSearchSheetState extends State<AiSearchSheet> {
                         runSpacing: 6,
                         children: [
                           _tag(t, '内容：${_mediaLabel(plan.mediaType)}'),
+                          if (plan.sortIntent != 'default')
+                            _tag(t, '排序：${aiSortIntentLabel(plan.sortIntent)}'),
                           for (final name in sourceNames) _tag(t, '源：$name'),
                           if (sourceNames.isEmpty)
                             _tag(t, '源：沿用当前选择'),
+                          for (final name in preferredNames)
+                            _tag(t, '优先：$name'),
                         ],
                       ),
                       if (plan.explanation.isNotEmpty) ...[
@@ -288,7 +303,7 @@ class _AiSearchSheetState extends State<AiSearchSheet> {
               ],
               const SizedBox(height: 10),
               Text(
-                '只发送你的描述和已启用源的名称/key；不会发送 Cookie、源脚本、图片或本地正文。',
+                '规划只发送你的描述和已启用源的名称/key；开启 AI 重排时，候选结果的标题/作者/标签/简介也会发送给 DeepSeek。不会发送 Cookie、源脚本、图片或本地正文。',
                 style: t.textTheme.bodySmall?.copyWith(
                   color: t.colorScheme.onSurfaceVariant.withValues(alpha: .8),
                   height: 1.4,

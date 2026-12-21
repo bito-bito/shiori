@@ -1,10 +1,16 @@
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
 
+import '../../ai/ai_models.dart';
+import '../../ai/ai_settings_store.dart';
+import '../../ai/shelf_filter.dart';
 import '../../core/models.dart';
 import '../../local/local_store.dart';
+import '../../sources/registry.dart';
 import '../../store/stores.dart';
+import '../widgets/ai_shelf_sheet.dart';
 import '../widgets/book_cover.dart';
+import 'ai_settings_page.dart';
 import 'detail_page.dart';
 
 class ShelfPage extends StatefulWidget {
@@ -17,6 +23,7 @@ class ShelfPage extends StatefulWidget {
 class _ShelfPageState extends State<ShelfPage> {
   bool _onlyFavorite = false;
   bool _importing = false;
+  AiShelfPlan? _aiShelfPlan;
 
   @override
   Widget build(BuildContext context) {
@@ -24,10 +31,12 @@ class _ShelfPageState extends State<ShelfPage> {
     return Scaffold(
       body: SafeArea(
         child: AnimatedBuilder(
-          animation: ShelfStore.instance,
+          animation: Listenable.merge(
+            [ShelfStore.instance, HistoryStore.instance],
+          ),
           builder: (context, _) {
             final all = ShelfStore.instance.items;
-            final items = _onlyFavorite ? all.where((e) => e.favorite).toList() : all;
+            final items = _visibleItems(all);
             return Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -39,8 +48,26 @@ class _ShelfPageState extends State<ShelfPage> {
                         fontWeight: FontWeight.w700, letterSpacing: 2)),
                        const Spacer(),
                        if (all.isNotEmpty)
-                         Text('${all.length} 部', style: t.textTheme.bodySmall?.copyWith(
-                           color: t.colorScheme.onSurfaceVariant)),
+                         Text(
+                           items.length == all.length
+                               ? '${all.length} 部'
+                               : '${items.length}/${all.length} 部',
+                           style: t.textTheme.bodySmall?.copyWith(
+                             color: t.colorScheme.onSurfaceVariant,
+                           ),
+                         ),
+                       if (all.isNotEmpty)
+                         IconButton(
+                           tooltip: 'AI 整理书架',
+                           icon: const Icon(Icons.auto_awesome, size: 20),
+                           onPressed: _openAiShelf,
+                           visualDensity: VisualDensity.compact,
+                           padding: EdgeInsets.zero,
+                           constraints: const BoxConstraints(
+                             minWidth: 38,
+                             minHeight: 38,
+                           ),
+                         ),
                        const SizedBox(width: 2),
                        TextButton.icon(
                          onPressed: _importing ? null : _importLocalBooks,
@@ -66,25 +93,138 @@ class _ShelfPageState extends State<ShelfPage> {
                     padding: const EdgeInsets.fromLTRB(16, 6, 16, 6),
                     child: Row(
                       children: [
-                        _chip(t, '全部', !_onlyFavorite, () => setState(() => _onlyFavorite = false)),
+                        _chip(t, '全部', !_onlyFavorite && _aiShelfPlan == null,
+                            () => setState(() {
+                                  _onlyFavorite = false;
+                                  _aiShelfPlan = null;
+                                })),
                         const SizedBox(width: 8),
                         _chip(
                           t,
                           '收藏 ${all.where((e) => e.favorite).length}',
-                          _onlyFavorite,
-                          () => setState(() => _onlyFavorite = true),
+                          _onlyFavorite && _aiShelfPlan == null,
+                          () => setState(() {
+                            _onlyFavorite = true;
+                            _aiShelfPlan = null;
+                          }),
                         ),
                       ],
                     ),
                   ),
+                if (_aiShelfPlan != null)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
+                    child: Container(
+                      padding: const EdgeInsets.fromLTRB(12, 8, 6, 8),
+                      decoration: BoxDecoration(
+                        color:
+                            t.colorScheme.primaryContainer.withValues(alpha: .32),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Row(
+                        children: [
+                          Icon(Icons.auto_awesome,
+                              size: 16, color: t.colorScheme.primary),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              _shelfPlanSummary(_aiShelfPlan!),
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: t.textTheme.bodySmall?.copyWith(
+                                color: t.colorScheme.onSurface,
+                              ),
+                            ),
+                          ),
+                          TextButton(
+                            onPressed: () =>
+                                setState(() => _aiShelfPlan = null),
+                            child: const Text('清除'),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
                 Expanded(
-                  child: items.isEmpty ? _empty(t, all.isEmpty) : _grid(t, items),
+                  child: items.isEmpty
+                      ? _emptyState(t, all)
+                      : _grid(t, items),
                 ),
               ],
             );
           },
         ),
       ),
+    );
+  }
+
+  List<ShelfItem> _visibleItems(List<ShelfItem> all) {
+    final historyUids = {for (final h in HistoryStore.instance.items) h.uid};
+    var items = all.where((item) {
+      final plan = _aiShelfPlan;
+      if (plan == null) return true;
+      return shelfItemMatchesAiPlan(
+        item,
+        plan,
+        hasRead: _itemHasRead(item, historyUids),
+        sourceType: _sourceType(item),
+      );
+    }).toList();
+    if (_onlyFavorite) {
+      items = items.where((e) => e.favorite).toList();
+    }
+    return items;
+  }
+
+  MediaType? _sourceType(ShelfItem item) {
+    if (item.sourceKey == 'local') return MediaType.novel;
+    return Sources.byKey(item.sourceKey)?.type;
+  }
+
+  bool _itemHasRead(ShelfItem item, Set<String> historyUids) =>
+      historyUids.contains(item.uid) ||
+      (item.lastChapter ?? '').trim().isNotEmpty;
+
+  String _shelfPlanSummary(AiShelfPlan plan) {
+    final parts = <String>[];
+    parts.add(switch (plan.mediaType) {
+      'comic' => '漫画',
+      'novel' => '轻小说',
+      _ => '全部',
+    });
+    if (plan.favorite != null) parts.add(plan.favorite! ? '已收藏' : '未收藏');
+    if (plan.read != null) parts.add(plan.read! ? '已读' : '未读');
+    if (plan.local != null) parts.add(plan.local! ? '本地导入' : '在线');
+    if (plan.keyword.trim().isNotEmpty) parts.add('关键词：${plan.keyword.trim()}');
+    if (plan.action == 'favorite') parts.add('批量收藏');
+    if (plan.action == 'unfavorite') parts.add('批量取消收藏');
+    if (parts.length == 1 && plan.explanation.trim().isNotEmpty) {
+      return plan.explanation.trim();
+    }
+    return 'AI 筛选：${parts.join(' · ')}';
+  }
+
+  Widget _emptyState(ThemeData t, List<ShelfItem> all) {
+    if (all.isEmpty) return _empty(t, true);
+    if (_aiShelfPlan != null) {
+      return _empty(
+        t,
+        false,
+        title: '没有符合 AI 条件的书',
+        subtitle: '点上方「清除」恢复全部书架',
+        icon: Icons.filter_alt_off_outlined,
+        action: FilledButton.tonalIcon(
+          onPressed: () => setState(() => _aiShelfPlan = null),
+          icon: const Icon(Icons.filter_alt_off_outlined, size: 18),
+          label: const Text('清除 AI 筛选'),
+        ),
+      );
+    }
+    return _empty(
+      t,
+      false,
+      title: _onlyFavorite ? '还没有收藏' : '没有找到书',
+      subtitle: _onlyFavorite ? '详情页右上角可以标星' : '',
     );
   }
 
@@ -105,23 +245,42 @@ class _ShelfPageState extends State<ShelfPage> {
     );
   }
 
-  Widget _empty(ThemeData t, bool shelfEmpty) {
+  Widget _empty(
+    ThemeData t,
+    bool shelfEmpty, {
+    String? title,
+    String? subtitle,
+    Widget? action,
+    IconData? icon,
+  }) {
     return Center(
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(shelfEmpty ? Icons.auto_stories_outlined : Icons.star_border,
+          Icon(
+              icon ??
+                  (shelfEmpty
+                      ? Icons.auto_stories_outlined
+                      : Icons.star_border),
               size: 54,
               color: t.colorScheme.onSurfaceVariant.withValues(alpha: .5)),
           const SizedBox(height: 12),
-          Text(shelfEmpty ? '书架还空着' : '还没有收藏',
+          Text(title ?? (shelfEmpty ? '书架还空着' : '还没有收藏'),
               style: t.textTheme.bodyMedium?.copyWith(
                 color: t.colorScheme.onSurfaceVariant)),
           const SizedBox(height: 4),
-          Text(shelfEmpty ? '点右上角「导入」选择 EPUB / TXT，或去「发现」搜一本' : '详情页右上角可以标星',
+          Text(
+              subtitle ??
+                  (shelfEmpty
+                      ? '点右上角「导入」选择 EPUB / TXT，或去「发现」搜一本'
+                      : '详情页右上角可以标星'),
               textAlign: TextAlign.center,
               style: t.textTheme.bodySmall?.copyWith(
                 color: t.colorScheme.onSurfaceVariant.withValues(alpha: .7))),
+          if (action != null) ...[
+            const SizedBox(height: 18),
+            action,
+          ],
           if (shelfEmpty) ...[
             const SizedBox(height: 18),
             FilledButton.tonalIcon(
@@ -198,6 +357,163 @@ class _ShelfPageState extends State<ShelfPage> {
     );
   }
 
+  Future<void> _openAiShelf() async {
+    final ai = AiSettingsStore.instance;
+    if (!ai.configured) {
+      final go = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: Text(ai.hasKey ? 'AI 搜索已关闭' : '还没配置 AI'),
+          content: Text(
+            ai.hasKey
+                ? '在「源 → AI 助手」里打开 AI 搜索后再试。'
+                : '先在「源 → AI 助手」里填入 DeepSeek API Key，再用 AI 整理书架。',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('取消'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('去设置'),
+            ),
+          ],
+        ),
+      );
+      if (go == true && mounted) {
+        await Navigator.of(context).push(
+          MaterialPageRoute(builder: (_) => const AiSettingsPage()),
+        );
+      }
+      return;
+    }
+
+    final all = ShelfStore.instance.items;
+    if (all.isEmpty) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('书架还是空的')),
+        );
+      }
+      return;
+    }
+    final historyUids = {for (final h in HistoryStore.instance.items) h.uid};
+    final summary = <String, int>{
+      'total': all.length,
+      'favorite': all.where((e) => e.favorite).length,
+      'local': all.where((e) => e.sourceKey == 'local').length,
+      'read': all.where((e) => _itemHasRead(e, historyUids)).length,
+      'comic': all.where((e) => _sourceType(e) == MediaType.comic).length,
+      'novel': all.where((e) => _sourceType(e) == MediaType.novel).length,
+    };
+    final plan = await showModalBottomSheet<AiShelfPlan>(
+      context: context,
+      isScrollControlled: true,
+      builder: (_) => AiShelfSheet(shelfSummary: summary),
+    );
+    if (plan == null || !mounted) return;
+    await _applyAiShelfPlan(plan);
+  }
+
+  Future<void> _applyAiShelfPlan(AiShelfPlan plan) async {
+    final all = ShelfStore.instance.items;
+    final historyUids = {for (final h in HistoryStore.instance.items) h.uid};
+    final matches = all
+        .where((item) => shelfItemMatchesAiPlan(
+              item,
+              plan,
+              hasRead: _itemHasRead(item, historyUids),
+              sourceType: _sourceType(item),
+            ))
+        .toList();
+    final desired = plan.action == 'favorite'
+        ? true
+        : plan.action == 'unfavorite'
+            ? false
+            : null;
+    if (desired != null) {
+      final targets = <String>[
+        for (final item in matches)
+          if (item.favorite != desired) item.uid,
+      ];
+      if (targets.isNotEmpty) {
+        final label = desired ? '收藏' : '取消收藏';
+        final ok = await showDialog<bool>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            title: Text('批量$label？'),
+            content: Text('将把 ${targets.length} 部作品${label}。'),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx, false),
+                child: const Text('取消'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(ctx, true),
+                child: const Text('确认'),
+              ),
+            ],
+          ),
+        );
+        if (ok != true || !mounted) return;
+        await ShelfStore.instance.setFavorites(targets, desired);
+        if (!mounted) return;
+        final displayPlan = _displayPlanAfterAction(plan);
+        setState(() {
+          _aiShelfPlan = displayPlan.hasFilter ? displayPlan : null;
+          _onlyFavorite = false;
+        });
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('已$label ${targets.length} 部')),
+        );
+        return;
+      }
+      if (!mounted) return;
+      final displayPlan = _displayPlanAfterAction(plan);
+      setState(() {
+        _aiShelfPlan = displayPlan.hasFilter ? displayPlan : null;
+        _onlyFavorite = false;
+      });
+      if (matches.isNotEmpty) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              '符合条件的 ${matches.length} 部已经是${desired ? '已收藏' : '未收藏'}状态',
+            ),
+          ),
+        );
+      }
+      return;
+    }
+
+    if (!mounted) return;
+    setState(() {
+      _aiShelfPlan = plan;
+      _onlyFavorite = false;
+    });
+    if (matches.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('没有符合这个条件的书')),
+      );
+    }
+  }
+
+  AiShelfPlan _displayPlanAfterAction(AiShelfPlan plan) {
+    var favorite = plan.favorite;
+    if (plan.action == 'favorite' && favorite == false) favorite = null;
+    if (plan.action == 'unfavorite' && favorite == true) favorite = null;
+    return AiShelfPlan(
+      mediaType: plan.mediaType,
+      favorite: favorite,
+      read: plan.read,
+      local: plan.local,
+      keyword: plan.keyword,
+      action: 'none',
+      explanation: plan.explanation,
+    );
+  }
+
   Future<void> _importLocalBooks() async {
     if (_importing) return;
     const group = XTypeGroup(
@@ -241,7 +557,10 @@ class _ShelfPageState extends State<ShelfPage> {
     if (!mounted) return;
     setState(() {
       _importing = false;
-      if (ok > 0) _onlyFavorite = false;
+      if (ok > 0) {
+        _onlyFavorite = false;
+        _aiShelfPlan = null;
+      }
     });
     final msg = errors.isEmpty
         ? '已导入 $ok 本并加入书架'

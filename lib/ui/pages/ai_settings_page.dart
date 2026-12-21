@@ -17,6 +17,7 @@ class _AiSettingsPageState extends State<AiSettingsPage> {
   late final TextEditingController _baseController;
   late final TextEditingController _modelController;
   bool _enabled = true;
+  bool _rerankEnabled = true;
   bool _obscureKey = true;
   bool _busy = false;
   String? _status;
@@ -31,6 +32,7 @@ class _AiSettingsPageState extends State<AiSettingsPage> {
     _baseController = TextEditingController(text: _store.baseUrl);
     _modelController = TextEditingController(text: _store.model);
     _enabled = _store.enabled;
+    _rerankEnabled = _store.rerankEnabled;
   }
 
   @override
@@ -78,6 +80,7 @@ class _AiSettingsPageState extends State<AiSettingsPage> {
         baseUrl: _baseController.text,
         model: _modelController.text,
         enabled: _enabled,
+        rerankEnabled: _rerankEnabled,
       );
       if (!mounted) return;
       _keyController.clear();
@@ -133,7 +136,7 @@ class _AiSettingsPageState extends State<AiSettingsPage> {
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('清除 DeepSeek Key？'),
-        content: const Text('清除后会同时关闭 AI 搜索。'),
+        content: const Text('清除后会同时关闭 AI 助手。'),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
@@ -174,12 +177,12 @@ class _AiSettingsPageState extends State<AiSettingsPage> {
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 30),
         children: [
           Text(
-            'DeepSeek 搜索助手',
+            'DeepSeek 助手',
             style: t.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
           ),
           const SizedBox(height: 6),
           Text(
-            'AI 只理解你的自然语言需求并生成搜索计划，真正的搜索仍由本地源执行。',
+            'AI 可以规划搜索、整理书架和分析失败源；真正的搜索、筛选和收藏仍由本地执行。',
             style: t.textTheme.bodySmall
                 ?.copyWith(color: t.colorScheme.onSurfaceVariant),
           ),
@@ -228,10 +231,24 @@ class _AiSettingsPageState extends State<AiSettingsPage> {
             contentPadding: EdgeInsets.zero,
             value: _enabled,
             onChanged: (v) => setState(() => _enabled = v),
-            title: const Text('启用 AI 搜索'),
-            subtitle: const Text('关闭后搜索页的 AI 按钮会提示去开启'),
+            title: const Text('启用 AI 助手'),
+            subtitle: const Text('关闭后搜索、书架整理和失败分析里的 AI 入口会提示去开启'),
+          ),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            value: _rerankEnabled,
+            onChanged: (v) => setState(() => _rerankEnabled = v),
+            title: const Text('AI 重排搜索结果'),
+            subtitle: const Text('AI 搜索完成后，在每个源内按匹配度调整结果顺序（多一次接口调用）'),
           ),
           const SizedBox(height: 6),
+          Text(
+            'AI 重排只影响 AI 搜索返回的结果；普通搜索仍按源自己的顺序展示。',
+            style: t.textTheme.bodySmall?.copyWith(
+              color: t.colorScheme.onSurfaceVariant,
+              height: 1.4,
+            ),
+          ),
           if (_status != null)
             Padding(
               padding: const EdgeInsets.only(bottom: 10),
@@ -280,7 +297,7 @@ class _AiSettingsPageState extends State<AiSettingsPage> {
             ),
           const SizedBox(height: 14),
           Text(
-            '请求只会发送你输入的自然语言、已启用源的名称/类型/key 和当前筛选选项；不会发送 Cookie、源脚本、漫画图片或书库正文。API 调用费用由你的 DeepSeek 账号承担。',
+            '请求会发送：你输入的自然语言、已启用源的名称/类型/key、当前筛选选项；AI 重排时的候选标题/作者/标签/简介；整理书架时的书架数量统计；分析失败源时的失败源名称和错误信息。不会发送 Cookie、源脚本、漫画图片或书库正文。API 调用费用由你的 DeepSeek 账号承担。',
             style: t.textTheme.bodySmall?.copyWith(
               color: t.colorScheme.onSurfaceVariant,
               height: 1.5,
@@ -288,7 +305,7 @@ class _AiSettingsPageState extends State<AiSettingsPage> {
           ),
           const SizedBox(height: 8),
           Text(
-            'DeepSeek 接口暂不可用时，搜索页会提示错误并允许按原文关键词回退搜索。',
+            'DeepSeek 接口暂不可用时，搜索页会提示错误并允许按原文关键词回退搜索；AI 重排失败则保留源原顺序。',
             style: t.textTheme.bodySmall?.copyWith(
               color: t.colorScheme.onSurfaceVariant,
               height: 1.5,

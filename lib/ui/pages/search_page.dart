@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 
 import '../../ai/ai_models.dart';
+import '../../ai/ai_service.dart';
 import '../../ai/ai_settings_store.dart';
+import '../../ai/source_sort.dart';
 import '../../core/models.dart';
 import '../../core/source.dart';
 import '../../sources/registry.dart';
@@ -50,6 +52,9 @@ class _SearchPageState extends State<SearchPage> {
   bool _loading = false;
   bool _sourcesOpen = true;
   bool _noSources = false;
+  bool _aiReranking = false;
+  bool _aiReranked = false;
+  bool _analyzingFailures = false;
   String _keyword = '';
   int _requestSeq = 0;
 
@@ -166,8 +171,8 @@ class _SearchPageState extends State<SearchPage> {
           title: Text(ai.hasKey ? 'AI 搜索已关闭' : '还没配置 AI 搜索'),
           content: Text(
             ai.hasKey
-                ? '在「源 → AI 设置」里打开 AI 搜索后再试。'
-                : '先在「源 → AI 设置」里填入 DeepSeek API Key，再回来用自然语言搜索。',
+                ? '在「源 → AI 助手」里打开 AI 搜索后再试。'
+                : '先在「源 → AI 助手」里填入 DeepSeek API Key，再回来用自然语言搜索。',
           ),
           actions: [
             TextButton(
@@ -241,18 +246,22 @@ class _SearchPageState extends State<SearchPage> {
 
     await _prefs.setScope('aggregate');
     await _prefs.setMediaType(plan.mediaType);
+    final selected = <String>{};
     if (picked.isNotEmpty) {
-      await _prefs.setSelectedSources(picked);
+      selected.addAll(picked);
     } else {
       final currentMatching = _prefs.selectedSources.intersection(matchingKeys);
-      await _prefs.setSelectedSources(
-        currentMatching.isNotEmpty ? currentMatching : matchingKeys,
-      );
+      selected.addAll(currentMatching.isNotEmpty ? currentMatching : matchingKeys);
     }
+    // “优先源”不缩小范围，但要把被点名的源加入当前选择。
+    for (final key in plan.preferredSourceKeys) {
+      if (matchingKeys.contains(key)) selected.add(key);
+    }
+    await _prefs.setSelectedSources(selected);
     if (!mounted) return;
     _controller.text = keyword;
     _controller.selection = TextSelection.collapsed(offset: keyword.length);
-    await _runSearch(keyword);
+    await _runSearch(keyword, plan);
   }
 
   List<Source> _candidateSources() {
@@ -277,10 +286,13 @@ class _SearchPageState extends State<SearchPage> {
       _failures = <_SourceFailure>[];
       _shelf = <ShelfItem>[];
       _noSources = false;
+      _aiReranking = false;
+      _aiReranked = false;
+      _analyzingFailures = false;
     });
   }
 
-  Future<void> _runSearch([String? keyword]) async {
+  Future<void> _runSearch([String? keyword, AiSearchPlan? aiPlan]) async {
     final kw = (keyword ?? _controller.text).trim();
     if (kw.isEmpty) return;
     if (_controller.text != kw) _controller.text = kw;
@@ -300,6 +312,9 @@ class _SearchPageState extends State<SearchPage> {
       _noSources = false;
       _failuresOpen = false;
       _collapsed.clear();
+      _aiReranking = false;
+      _aiReranked = false;
+      _analyzingFailures = false;
     });
 
     if (_isLibrary) {
@@ -323,7 +338,18 @@ class _SearchPageState extends State<SearchPage> {
     final failures = <_SourceFailure>[];
     await Future.wait(sources.map((s) async {
       try {
-        final result = await s.searchPage(kw);
+        List<String>? options;
+        if (aiPlan != null && aiPlan.sortIntent != 'default') {
+          try {
+            options = resolveAiSortOptions(
+              await s.searchOptions(),
+              aiPlan.sortIntent,
+            );
+          } catch (_) {
+            options = null;
+          }
+        }
+        final result = await s.searchPage(kw, options: options);
         groups.add(_SourceGroup(
           source: s,
           items: result.items,
@@ -335,15 +361,252 @@ class _SearchPageState extends State<SearchPage> {
         failures.add(_SourceFailure(source: s, message: '$e'));
       }
     }));
-    groups.sort((a, b) =>
-        Sources.all.indexOf(a.source).compareTo(Sources.all.indexOf(b.source)));
+
+    final preferred = aiPlan?.preferredSourceKeys ?? const <String>[];
+    final preferredRank = <String, int>{
+      for (var i = 0; i < preferred.length; i++) preferred[i]: i,
+    };
+    groups.sort((a, b) {
+      final ia = preferredRank[a.source.key];
+      final ib = preferredRank[b.source.key];
+      if (ia != null || ib != null) {
+        if (ia == null) return 1;
+        if (ib == null) return -1;
+        return ia.compareTo(ib);
+      }
+      return Sources.all
+          .indexOf(a.source)
+          .compareTo(Sources.all.indexOf(b.source));
+    });
+    final nonEmpty = groups.where((g) => g.items.isNotEmpty).toList();
     if (!mounted || seq != _requestSeq) return;
     setState(() {
-      _groups = groups.where((g) => g.items.isNotEmpty).toList();
+      _groups = nonEmpty;
       _failures = failures;
       _noSources = sources.isEmpty;
       _loading = false;
     });
+    if (aiPlan != null && AiSettingsStore.instance.rerankEnabled) {
+      await _rerankResults(seq, aiPlan, kw, nonEmpty);
+    }
+  }
+
+  Future<void> _rerankResults(
+    int seq,
+    AiSearchPlan plan,
+    String keyword,
+    List<_SourceGroup> groups,
+  ) async {
+    final items = <AiRerankItem>[];
+    for (final group in groups) {
+      for (final item in group.items.take(12)) {
+        items.add(AiRerankItem(
+          sourceKey: group.source.key,
+          id: item.id,
+          title: item.title,
+          author: item.author,
+          tags: item.tags,
+          description: item.description,
+        ));
+      }
+      if (items.length >= 36) break;
+    }
+    if (items.length < 2 || !mounted || seq != _requestSeq) return;
+
+    setState(() => _aiReranking = true);
+    try {
+      final result = await AiSearchService().rerankSearch(
+        config: AiSettingsStore.instance.config,
+        userQuery: keyword,
+        mediaType: plan.mediaType,
+        preferredSourceKeys: plan.preferredSourceKeys,
+        sortIntent: plan.sortIntent,
+        items: items,
+      );
+      if (!mounted || seq != _requestSeq) return;
+      final rank = <String, int>{
+        for (var i = 0; i < result.items.length; i++) result.items[i].key: i,
+      };
+      if (rank.isEmpty) {
+        setState(() {
+          _aiReranking = false;
+          _aiReranked = false;
+        });
+        return;
+      }
+      final reranked = <_SourceGroup>[];
+      for (final group in groups) {
+        final sourceKey = group.source.key;
+        final ordered = <SearchItem>[
+          for (var i = 0; i < group.items.length; i++) group.items[i]
+        ];
+        final original = <String, int>{
+          for (var i = 0; i < group.items.length; i++)
+            '${sourceKey}\u001f${group.items[i].id}': i,
+        };
+        ordered.sort((a, b) {
+          final ra = rank['$sourceKey\u001f${a.id}'];
+          final rb = rank['$sourceKey\u001f${b.id}'];
+          if (ra == null && rb == null) {
+            return (original['$sourceKey\u001f${a.id}'] ?? 0)
+                .compareTo(original['$sourceKey\u001f${b.id}'] ?? 0);
+          }
+          if (ra == null) return 1;
+          if (rb == null) return -1;
+          return ra.compareTo(rb);
+        });
+        reranked.add(_SourceGroup(
+          source: group.source,
+          items: ordered,
+          maxPage: group.maxPage,
+        ));
+      }
+      setState(() {
+        _groups = reranked;
+        _aiReranking = false;
+        _aiReranked = true;
+      });
+    } catch (_) {
+      if (!mounted || seq != _requestSeq) return;
+      setState(() {
+        _aiReranking = false;
+        _aiReranked = false;
+      });
+    }
+  }
+
+  Future<void> _analyzeFailures() async {
+    final ai = AiSettingsStore.instance;
+    if (!ai.configured) {
+      final go = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: Text(ai.hasKey ? 'AI 搜索已关闭' : '还没配置 AI'),
+          content: Text(
+            ai.hasKey
+                ? '在「源 → AI 助手」里打开 AI 搜索后再试。'
+                : '先在「源 → AI 助手」里填入 DeepSeek API Key，再分析失败源。',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('取消'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('去设置'),
+            ),
+          ],
+        ),
+      );
+      if (go == true && mounted) {
+        await Navigator.of(context).push(
+          MaterialPageRoute(builder: (_) => const AiSettingsPage()),
+        );
+      }
+      return;
+    }
+    if (_failures.isEmpty || _analyzingFailures) return;
+    final seq = _requestSeq;
+    final failures = List<_SourceFailure>.from(_failures);
+    setState(() => _analyzingFailures = true);
+    try {
+      final diagnosis = await AiSearchService().diagnoseFailures(
+        config: ai.config,
+        userQuery: _keyword,
+        mediaType: _prefs.mediaType,
+        failures: [
+          for (final f in failures)
+            AiFailureInfo(
+              sourceKey: f.source.key,
+              sourceName: f.source.name,
+              type: f.source.type.name,
+              message: f.message,
+            ),
+        ],
+      );
+      if (!mounted || seq != _requestSeq) return;
+      setState(() => _analyzingFailures = false);
+      await _showFailureDiagnosis(diagnosis);
+    } on AiException catch (e) {
+      if (!mounted || seq != _requestSeq) return;
+      setState(() => _analyzingFailures = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(e.message)),
+      );
+    } catch (e) {
+      if (!mounted || seq != _requestSeq) return;
+      setState(() => _analyzingFailures = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('AI 分析失败：$e')),
+      );
+    }
+  }
+
+  Future<void> _showFailureDiagnosis(AiFailureDiagnosis diagnosis) async {
+    final t = Theme.of(context);
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('DeepSeek 失败源分析'),
+        content: SizedBox(
+          width: double.maxFinite,
+          child: SingleChildScrollView(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (diagnosis.summary.isNotEmpty)
+                  Text(
+                    diagnosis.summary,
+                    style: t.textTheme.bodyMedium?.copyWith(height: 1.45),
+                  ),
+                for (final item in diagnosis.items) ...[
+                  const SizedBox(height: 12),
+                  Text(
+                    item.sourceName,
+                    style: t.textTheme.titleSmall
+                        ?.copyWith(fontWeight: FontWeight.w700),
+                  ),
+                  const SizedBox(height: 3),
+                  Text(
+                    '可能原因：${item.cause}',
+                    style: t.textTheme.bodySmall?.copyWith(height: 1.45),
+                  ),
+                  const SizedBox(height: 3),
+                  Text(
+                    '建议：${item.advice}',
+                    style: t.textTheme.bodySmall?.copyWith(height: 1.45),
+                  ),
+                ],
+                if (diagnosis.items.isEmpty) ...[
+                  const SizedBox(height: 12),
+                  Text(
+                    'DeepSeek 没有给出具体源建议。',
+                    style: t.textTheme.bodySmall
+                        ?.copyWith(color: t.colorScheme.onSurfaceVariant),
+                  ),
+                ],
+                const SizedBox(height: 12),
+                Text(
+                  '这些只是根据本次搜索失败信息的推测，不一定准确；可以先测试网络或临时禁用失败源。',
+                  style: t.textTheme.bodySmall?.copyWith(
+                    color: t.colorScheme.onSurfaceVariant,
+                    height: 1.4,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('关闭'),
+          ),
+        ],
+      ),
+    );
   }
 
   Future<void> _disableFailedSources() async {
@@ -718,6 +981,31 @@ class _SearchPageState extends State<SearchPage> {
 
     final children = <Widget>[];
 
+    if (_aiReranking || _aiReranked) {
+      children.add(Padding(
+        padding: const EdgeInsets.fromLTRB(16, 6, 16, 2),
+        child: Row(
+          children: [
+            if (_aiReranking)
+              const SizedBox(
+                width: 14,
+                height: 14,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              )
+            else
+              Icon(Icons.auto_awesome, size: 15, color: t.colorScheme.primary),
+            const SizedBox(width: 7),
+            Text(
+              _aiReranking ? 'AI 正在重排每个源内的结果…' : '已按 AI 重排每个源内的结果',
+              style: t.textTheme.bodySmall?.copyWith(
+                color: t.colorScheme.primary,
+              ),
+            ),
+          ],
+        ),
+      ));
+    }
+
     if (_failures.isNotEmpty) {
       children.add(Container(
         margin: const EdgeInsets.fromLTRB(16, 4, 16, 10),
@@ -762,16 +1050,32 @@ class _SearchPageState extends State<SearchPage> {
                   ),
                 ),
               const SizedBox(height: 4),
-              Align(
-                alignment: Alignment.centerLeft,
-                child: TextButton.icon(
-                  onPressed: _disableFailedSources,
-                  icon: const Icon(Icons.block, size: 16),
-                  label: Text('禁用这 ${_failures.length} 个失败源并重试'),
-                  style: TextButton.styleFrom(
-                    foregroundColor: t.colorScheme.error,
+              Wrap(
+                spacing: 2,
+                runSpacing: 0,
+                children: [
+                  TextButton.icon(
+                    onPressed: _analyzingFailures ? null : _analyzeFailures,
+                    icon: _analyzingFailures
+                        ? const SizedBox(
+                            width: 14,
+                            height: 14,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.auto_awesome, size: 16),
+                    label: Text(
+                      _analyzingFailures ? 'AI 分析中…' : 'AI 分析失败原因',
+                    ),
                   ),
-                ),
+                  TextButton.icon(
+                    onPressed: _disableFailedSources,
+                    icon: const Icon(Icons.block, size: 16),
+                    label: Text('禁用这 ${_failures.length} 个失败源并重试'),
+                    style: TextButton.styleFrom(
+                      foregroundColor: t.colorScheme.error,
+                    ),
+                  ),
+                ],
               ),
             ],
           ],

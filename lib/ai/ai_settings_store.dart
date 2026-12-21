@@ -15,12 +15,14 @@ class AiSettingsStore extends ChangeNotifier {
   String _baseUrl = 'https://api.deepseek.com';
   String _model = 'deepseek-chat';
   bool _enabled = true;
+  bool _rerankEnabled = true;
   bool _loaded = false;
 
   String get apiKey => _apiKey;
   String get baseUrl => _baseUrl;
   String get model => _model;
   bool get enabled => _enabled;
+  bool get rerankEnabled => _rerankEnabled;
   bool get loaded => _loaded;
   bool get hasKey => _apiKey.trim().isNotEmpty;
   bool get configured => _enabled && hasKey;
@@ -41,6 +43,7 @@ class AiSettingsStore extends ChangeNotifier {
       final model = (r['model'] as String?)?.trim() ?? '';
       _model = model.isEmpty ? 'deepseek-chat' : model;
       _enabled = r['enabled'] != false;
+      _rerankEnabled = r['rerankEnabled'] != false;
     }
     _loaded = true;
     notifyListeners();
@@ -51,6 +54,7 @@ class AiSettingsStore extends ChangeNotifier {
     required String baseUrl,
     required String model,
     required bool enabled,
+    bool? rerankEnabled,
   }) async {
     _apiKey = apiKey.trim();
     _baseUrl = baseUrl.trim().isEmpty
@@ -58,6 +62,7 @@ class AiSettingsStore extends ChangeNotifier {
         : baseUrl.trim();
     _model = model.trim().isEmpty ? 'deepseek-chat' : model.trim();
     _enabled = enabled;
+    if (rerankEnabled != null) _rerankEnabled = rerankEnabled;
     notifyListeners();
     await _store.writeList([
       {
@@ -65,6 +70,7 @@ class AiSettingsStore extends ChangeNotifier {
         'baseUrl': _baseUrl,
         'model': _model,
         'enabled': _enabled,
+        'rerankEnabled': _rerankEnabled,
       }
     ]);
   }
@@ -79,6 +85,7 @@ class AiSettingsStore extends ChangeNotifier {
         'baseUrl': _baseUrl,
         'model': _model,
         'enabled': false,
+        'rerankEnabled': _rerankEnabled,
       }
     ]);
   }

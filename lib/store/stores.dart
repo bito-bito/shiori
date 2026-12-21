@@ -104,6 +104,30 @@ class ShelfStore extends ChangeNotifier {
     await _persist();
   }
 
+  /// 批量设置收藏状态；只落盘一次，供 AI 书架整理使用。
+  Future<void> setFavorites(Iterable<String> uids, bool favorite) async {
+    final targets = uids.toSet();
+    var changed = false;
+    for (var i = 0; i < _items.length; i++) {
+      final old = _items[i];
+      if (!targets.contains(old.uid) || old.favorite == favorite) continue;
+      _items[i] = ShelfItem(
+        sourceKey: old.sourceKey,
+        id: old.id,
+        title: old.title,
+        cover: old.cover,
+        author: old.author,
+        addedAt: old.addedAt,
+        lastChapter: old.lastChapter,
+        favorite: favorite,
+      );
+      changed = true;
+    }
+    if (!changed) return;
+    notifyListeners();
+    await _persist();
+  }
+
   Future<void> setLastChapter(String uid, String chapterTitle) async {
     final i = _items.indexWhere((e) => e.uid == uid);
     if (i < 0) return;
