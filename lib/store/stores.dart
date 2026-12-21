@@ -192,6 +192,15 @@ class HistoryStore extends ChangeNotifier {
     await _persist();
   }
 
+  /// 批量删除历史记录，只落盘一次。
+  Future<void> removeMany(Iterable<String> uids) async {
+    final set = uids.toSet();
+    if (set.isEmpty) return;
+    _items.removeWhere((e) => set.contains(e.uid));
+    notifyListeners();
+    await _persist();
+  }
+
   Future<void> clear() async {
     _items.clear();
     notifyListeners();
@@ -213,6 +222,7 @@ class SearchPrefsStore extends ChangeNotifier {
 
   String _scope = 'aggregate';
   String _mediaType = 'all'; // all | comic | novel
+  SearchScope _searchScope = SearchScope.all;
   bool _selectionInitialized = false;
   final Set<String> _sources = <String>{};
   final List<String> _history = <String>[];
@@ -221,6 +231,9 @@ class SearchPrefsStore extends ChangeNotifier {
   bool get loaded => _loaded;
   String get scope => _scope;
   String get mediaType => _mediaType;
+
+  /// 在线搜索使用的字段范围（综合/作品名/作者/标签/角色）。
+  SearchScope get searchScope => _searchScope;
 
   /// 用户是否已经有过一次明确的源选择（没有的话首次进页面默认全选）。
   bool get selectionInitialized => _selectionInitialized;
@@ -233,6 +246,7 @@ class SearchPrefsStore extends ChangeNotifier {
       final r = rows.first;
       _scope = (r['scope'] as String?) ?? 'aggregate';
       _mediaType = (r['mediaType'] as String?) ?? 'all';
+      _searchScope = SearchScope.fromName(r['searchScope'] as String?);
       _selectionInitialized = r['selectionInitialized'] == true;
       _sources
         ..clear()
@@ -249,6 +263,7 @@ class SearchPrefsStore extends ChangeNotifier {
         {
           'scope': _scope,
           'mediaType': _mediaType,
+          'searchScope': _searchScope.name,
           'selectionInitialized': _selectionInitialized,
           'sources': _sources.toList(),
           'history': _history,
@@ -265,6 +280,13 @@ class SearchPrefsStore extends ChangeNotifier {
   Future<void> setScope(String scope) async {
     if (_scope == scope) return;
     _scope = scope;
+    notifyListeners();
+    await _persist();
+  }
+
+  Future<void> setSearchScope(SearchScope scope) async {
+    if (_searchScope == scope) return;
+    _searchScope = scope;
     notifyListeners();
     await _persist();
   }

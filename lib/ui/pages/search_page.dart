@@ -349,7 +349,11 @@ class _SearchPageState extends State<SearchPage> {
             options = null;
           }
         }
-        final result = await s.searchPage(kw, options: options);
+        final result = await s.searchPageScoped(
+          kw,
+          options: options,
+          scope: _prefs.searchScope,
+        );
         groups.add(_SourceGroup(
           source: s,
           items: result.items,
@@ -781,6 +785,29 @@ class _SearchPageState extends State<SearchPage> {
           ],
         ),
         if (prefs.scope != 'library') ...[
+          const SizedBox(height: 16),
+          Text('搜索范围', style: t.textTheme.titleSmall),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final scope in SearchScope.values)
+                ChoiceChip(
+                  label: Text(scope.label),
+                  selected: prefs.searchScope == scope,
+                  showCheckmark: false,
+                  onSelected: (_) => prefs.setSearchScope(scope),
+                ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Text(
+            '作者/标签/角色目前禁漫（JM）源生效，其它源按综合搜索。',
+            style: t.textTheme.bodySmall?.copyWith(
+              color: t.colorScheme.onSurfaceVariant,
+            ),
+          ),
           const SizedBox(height: 14),
           _sourcesPanel(t, sources, prefs.selectedSources),
         ],

@@ -63,6 +63,14 @@ jobs:
           grep -n "platform :ios" ios/Podfile || true
           grep -c "IPHONEOS_DEPLOYMENT_TARGET = 15.0" ios/Runner.xcodeproj/project.pbxproj || true
 
+      - name: Add photo library usage descriptions
+        # 《保存到相册》需要这两个 Info.plist 键；iOS 工程由 CI 现场生成。
+        run: |
+          for key in NSPhotoLibraryAddUsageDescription NSPhotoLibraryUsageDescription; do
+            /usr/libexec/PlistBuddy -c "Delete :$key" ios/Runner/Info.plist 2>/dev/null || true
+            /usr/libexec/PlistBuddy -c "Add :$key string '保存漫画图片到相册需要访问照片'" ios/Runner/Info.plist
+          done
+
       - name: Pub get
         run: flutter pub get
 

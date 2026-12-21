@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:gal/gal.dart';
 
 import '../../core/models.dart';
 import '../../kira/models/novel_reader_settings.dart';
@@ -41,6 +42,7 @@ class _ReaderPageState extends State<ReaderPage> {
   bool _loading = true;
   NovelReaderSettings _novelSettings = const NovelReaderSettings();
   final _comicPageController = PageController();
+  final Map<int, GlobalKey> _comicPageKeys = <int, GlobalKey>{};
   int _comicPageCount = 0;
   late ChapterInfo _chapter;
   int _loadSeq = 0;
@@ -147,6 +149,89 @@ class _ReaderPageState extends State<ReaderPage> {
         _loading = false;
       });
     }
+  }
+
+  Future<void> _saveComicImage(String url, ComicImageConfig? config) async {
+    final messenger = ScaffoldMessenger.of(context);
+    final meta = config;
+    final overrideUrl = meta?.url;
+    final fetchUrl =
+        (overrideUrl != null && overrideUrl.isNotEmpty) ? overrideUrl : url;
+    messenger.hideCurrentSnackBar();
+    messenger.showSnackBar(const SnackBar(
+      content: Text('正在保存图片…'),
+      duration: Duration(minutes: 1),
+    ));
+    try {
+      final bytes = await ComicImageProvider(
+        url: fetchUrl,
+        headers: meta?.headers ?? const {},
+        scrambleBlocks: meta?.scrambleBlocks ?? 0,
+      ).fetchBytes();
+      await Gal.putImageBytes(
+        bytes,
+        name: 'shiori_${DateTime.now().millisecondsSinceEpoch}',
+      );
+      if (!mounted) return;
+      messenger.hideCurrentSnackBar();
+      messenger.showSnackBar(const SnackBar(
+        content: Text('已保存到相册'),
+        duration: Duration(seconds: 2),
+      ));
+    } catch (e) {
+      if (!mounted) return;
+      messenger.hideCurrentSnackBar();
+      var message = '保存失败：$e';
+      if (e is GalException) {
+        message = switch (e.type) {
+          GalExceptionType.permissionDenied =>
+            '没有相册写入权限，请在系统设置里允许 Shiori 访问照片',
+          GalExceptionType.notEnoughSpace => '手机存储空间不足，保存失败',
+          GalExceptionType.notSupportedFormat => '系统不支持这个图片格式',
+          GalExceptionType.unexpected => '保存失败，请稍后再试',
+        };
+      }
+      messenger.showSnackBar(SnackBar(
+        content: Text(message),
+        duration: const Duration(seconds: 4),
+      ));
+    }
+  }
+
+  int? _visibleComicIndex() {
+    final screenHeight = MediaQuery.of(context).size.height;
+    int? bestIndex;
+    var bestOverlap = 0.0;
+    for (final entry in _comicPageKeys.entries) {
+      final box = entry.value.currentContext?.findRenderObject();
+      if (box is! RenderBox || !box.hasSize) continue;
+      final top = box.localToGlobal(Offset.zero).dy;
+      final bottom = top + box.size.height;
+      final visibleTop = top.clamp(0.0, screenHeight).toDouble();
+      final visibleBottom = bottom.clamp(0.0, screenHeight).toDouble();
+      final overlap = visibleBottom - visibleTop;
+      if (overlap > bestOverlap) {
+        bestOverlap = overlap;
+        bestIndex = entry.key;
+      }
+    }
+    return bestIndex;
+  }
+
+  void _saveCurrentComicPage() {
+    final content = _content;
+    if (content is! ComicContent) return;
+    if (content.pages.isEmpty) return;
+    final index = ReaderPrefsStore.instance.comicMode == 'paged'
+        ? (_comicPageController.hasClients
+            ? (_comicPageController.page?.round() ?? 0)
+            : 0)
+        : (_visibleComicIndex() ?? 0);
+    if (index < 0 || index >= content.pages.length) return;
+    _saveComicImage(
+      content.pages[index],
+      index < content.imageConfigs.length ? content.imageConfigs[index] : null,
+    );
   }
 
   Future<void> _recordProgress() async {
@@ -295,6 +380,11 @@ class _ReaderPageState extends State<ReaderPage> {
           style: base.textTheme.titleSmall,
         ),
         actions: [
+          IconButton(
+            tooltip: '保存当前页到相册',
+            icon: const Icon(Icons.save_alt),
+            onPressed: _saveCurrentComicPage,
+          ),
           IconButton(
             tooltip: '阅读设置',
             icon: const Icon(Icons.tune),
@@ -512,6 +602,7 @@ class _ReaderPageState extends State<ReaderPage> {
           final config = i < configs.length ? configs[i] : null;
           return GestureDetector(
             behavior: HitTestBehavior.opaque,
+            onLongPress: () => _saveComicImage(pages[i], config),
             onTapUp: (d) {
               if (!prefs.clickTurn) return;
               final w = MediaQuery.of(context).size.width;
@@ -544,9 +635,15 @@ class _ReaderPageState extends State<ReaderPage> {
       itemCount: pages.length,
       itemBuilder: (context, i) {
         final config = i < configs.length ? configs[i] : null;
+        final key = _comicPageKeys.putIfAbsent(i, () => GlobalKey());
         return Padding(
+          key: key,
           padding: EdgeInsets.symmetric(horizontal: margin),
-          child: _ReaderImage(url: pages[i], index: i, config: config),
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onLongPress: () => _saveComicImage(pages[i], config),
+            child: _ReaderImage(url: pages[i], index: i, config: config),
+          ),
         );
       },
     );

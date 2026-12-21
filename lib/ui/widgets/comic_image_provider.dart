@@ -103,6 +103,43 @@ class ComicImageProvider extends ImageProvider<ComicImageKey> {
     return res.bodyBytes;
   }
 
+  /// 下载当前图片，供「保存到相册」使用。
+  ///
+  /// 普通图片保留原始字节；禁漫等乱序图会先在内存里还原，再编码为 PNG，
+  /// 这样保存下来的就是正确方向的图片。
+  Future<Uint8List> fetchBytes() async {
+    final key = ComicImageKey(
+      url: url,
+      headers: headers,
+      scrambleBlocks: scrambleBlocks,
+    );
+    final raw = await _download(key);
+    if (key.scrambleBlocks <= 1) return raw;
+    final codec = await ui.instantiateImageCodec(raw);
+    try {
+      final frame = await codec.getNextFrame();
+      try {
+        final restored = await descrambleComicImage(
+          frame.image,
+          key.scrambleBlocks,
+        );
+        try {
+          final data = await restored.toByteData(
+            format: ui.ImageByteFormat.png,
+          );
+          if (data == null) throw Exception('图片编码失败');
+          return data.buffer.asUint8List();
+        } finally {
+          restored.dispose();
+        }
+      } finally {
+        frame.image.dispose();
+      }
+    } finally {
+      codec.dispose();
+    }
+  }
+
   Future<ui.Codec> _loadCodec(
     ComicImageKey key,
     ImageDecoderCallback decode,

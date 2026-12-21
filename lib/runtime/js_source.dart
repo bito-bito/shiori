@@ -227,6 +227,30 @@ $script
   Future<String?> declaredName() async => (await _get('name'))?.toString();
 
   @override
+  bool get supportsSearchScope => key == 'jm';
+
+  @override
+  Future<SearchPageResult> searchPageScoped(
+    String keyword, {
+    int page = 1,
+    List<String>? options,
+    SearchScope scope = SearchScope.all,
+  }) async {
+    if (key != 'jm' || scope == SearchScope.all) {
+      return searchPage(keyword, page: page, options: options);
+    }
+    await _ensure();
+    final bridge = _bridge;
+    if (bridge == null) return searchPage(keyword, page: page, options: options);
+    bridge.searchScope = scope;
+    try {
+      return await searchPage(keyword, page: page, options: options);
+    } finally {
+      bridge.searchScope = SearchScope.all;
+    }
+  }
+
+  @override
   Future<List<SourceSearchOption>> searchOptions() async {
     await _ensure();
     return _searchOptionGroups;

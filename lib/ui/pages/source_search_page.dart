@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../core/models.dart';
 import '../../core/source.dart';
 import '../../sources/registry.dart';
+import '../../store/stores.dart';
 import '../widgets/search_item_card.dart';
 import 'detail_page.dart';
 
@@ -12,10 +13,14 @@ class SourceSearchPage extends StatefulWidget {
     super.key,
     required this.sourceKey,
     this.initialKeyword = '',
+    this.initialScope,
   });
 
   final String sourceKey;
   final String initialKeyword;
+
+  /// 从详情页标签进入时指定字段范围（例如作者标签 -> 作者）。
+  final SearchScope? initialScope;
 
   @override
   State<SourceSearchPage> createState() => _SourceSearchPageState();
@@ -36,10 +41,12 @@ class _SourceSearchPageState extends State<SourceSearchPage> {
 
   List<SourceSearchOption> _options = const [];
   List<String> _selected = const [];
+  late SearchScope _scope;
 
   @override
   void initState() {
     super.initState();
+    _scope = widget.initialScope ?? SearchPrefsStore.instance.searchScope;
     _controller = TextEditingController(text: widget.initialKeyword);
     _source = Sources.byKey(widget.sourceKey);
     _scroll.addListener(_onScroll);
@@ -118,10 +125,11 @@ class _SourceSearchPageState extends State<SourceSearchPage> {
     });
 
     try {
-      final result = await source.searchPage(
+      final result = await source.searchPageScoped(
         keyword,
         page: nextPage,
         options: _selected.isEmpty ? null : _selected,
+        scope: _scope,
       );
       if (!mounted) return;
       final seen = <String>{};
@@ -311,6 +319,42 @@ class _SourceSearchPageState extends State<SourceSearchPage> {
               ),
             ),
           ),
+          if (source != null && source.supportsSearchScope)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    '搜索范围',
+                    style: t.textTheme.bodySmall?.copyWith(
+                      color: t.colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: [
+                      for (final scope in SearchScope.values)
+                        ChoiceChip(
+                          label: Text(scope.label),
+                          selected: _scope == scope,
+                          showCheckmark: false,
+                          visualDensity: VisualDensity.compact,
+                          materialTapTargetSize:
+                              MaterialTapTargetSize.shrinkWrap,
+                          onSelected: (_) {
+                            if (_scope == scope) return;
+                            setState(() => _scope = scope);
+                            _search(reset: true);
+                          },
+                        ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
           if (!_loading && _items.isNotEmpty)
             Padding(
               padding: const EdgeInsets.fromLTRB(20, 0, 20, 4),

@@ -8,6 +8,7 @@ import 'package:html/parser.dart' as html_parser;
 import 'package:http/http.dart' as http;
 import 'package:pointycastle/export.dart' as pc;
 
+import '../core/models.dart';
 import '../core/net_config.dart';
 
 /// JS 与 Dart 之间的通道。
@@ -20,6 +21,10 @@ class JsBridge {
 
   final String sourceKey;
   final void Function(String message)? onLog;
+
+  /// 一次搜索的字段范围。只对禁漫源生效：在 `/search` 请求上追加
+  /// `main_tag`，源脚本本身无需改动。
+  SearchScope searchScope = SearchScope.all;
 
   static const _ua =
       'Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 '
@@ -174,7 +179,10 @@ class JsBridge {
 
   Future<dynamic> _http(Map<String, dynamic> req, {bool wantBytes = false}) async {
     final method = ((req['method'] as String?) ?? 'GET').toUpperCase();
-    final urlStr = req['url'] as String? ?? '';
+    var urlStr = req['url'] as String? ?? '';
+    if (sourceKey == 'jm' && searchScope != SearchScope.all) {
+      urlStr = applyJmSearchScope(urlStr, searchScope);
+    }
     final headers = <String, String>{};
     final rawHeaders = req['headers'];
     if (rawHeaders is Map) {
@@ -329,4 +337,17 @@ class JsBridge {
     _client.close();
     _nodes.clear();
   }
+}
+
+/// 把搜索字段范围写进禁漫搜索地址的 `main_tag` 参数。
+/// 只处理 `/search` 且带 `search_query` 的地址，其它请求原样返回。
+String applyJmSearchScope(String url, SearchScope scope) {
+  if (scope == SearchScope.all) return url;
+  final uri = Uri.tryParse(url);
+  if (uri == null) return url;
+  if (!uri.path.endsWith('/search')) return url;
+  if (!uri.queryParameters.containsKey('search_query')) return url;
+  final params = Map<String, String>.from(uri.queryParameters);
+  params['main_tag'] = '${scope.jmMainTag}';
+  return uri.replace(queryParameters: params).toString();
 }

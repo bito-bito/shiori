@@ -3,6 +3,30 @@ library;
 
 enum MediaType { comic, novel }
 
+/// 搜索字段范围。Venera 源接口没有统一的字段参数，目前禁漫源用
+/// `main_tag` 映射（0 综合 / 1 作品 / 2 作者 / 3 标签 / 4 角色）。
+enum SearchScope {
+  all('综合', 0),
+  title('作品名', 1),
+  author('作者', 2),
+  tag('标签', 3),
+  actor('角色', 4);
+
+  const SearchScope(this.label, this.jmMainTag);
+
+  final String label;
+
+  /// 禁漫 `/search` 的 `main_tag` 参数。
+  final int jmMainTag;
+
+  static SearchScope fromName(String? value) {
+    for (final scope in values) {
+      if (scope.name == value) return scope;
+    }
+    return SearchScope.all;
+  }
+}
+
 /// 搜索结果条目（列表页用，字段尽量少）。
 class SearchItem {
   const SearchItem({

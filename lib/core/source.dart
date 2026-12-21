@@ -34,6 +34,19 @@ abstract class Source {
   /// 源声明的搜索选项；目前 Venera JS 源会提供，其它源为空。
   Future<List<SourceSearchOption>> searchOptions() async => const [];
 
+  /// 是否支持按字段搜索（作品名 / 作者 / 标签 / 角色）。
+  /// 目前只有禁漫（Venera JS 源 `jm`）通过 [searchPageScoped] 生效。
+  bool get supportsSearchScope => false;
+
+  /// 带搜索字段范围的搜索。不支持范围的源自动退回 [searchPage]。
+  Future<SearchPageResult> searchPageScoped(
+    String keyword, {
+    int page = 1,
+    List<String>? options,
+    SearchScope scope = SearchScope.all,
+  }) =>
+      searchPage(keyword, page: page, options: options);
+
   Future<WorkDetail> loadDetail(String id);
 
   Future<ChapterContent> loadChapter(String detailId, String chapterId);

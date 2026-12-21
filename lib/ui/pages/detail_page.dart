@@ -438,7 +438,8 @@ class _DetailPageState extends State<DetailPage> {
               const Spacer(),
               if (canSearch)
                 TextButton.icon(
-                  onPressed: () => _openSourceSearch(d.title),
+                  onPressed: () =>
+                      _openSourceSearch(d.title, scope: SearchScope.title),
                   icon: const Icon(Icons.search, size: 18),
                   label: const Text('在该站搜索'),
                   style: TextButton.styleFrom(
@@ -496,7 +497,12 @@ class _DetailPageState extends State<DetailPage> {
                 _tagValueChip(
                   t,
                   value,
-                  searchable ? () => _openSourceSearch(value) : null,
+                  searchable
+                      ? () => _openSourceSearch(
+                            value,
+                            scope: _tagSearchScope(group.key) ?? SearchScope.all,
+                          )
+                      : null,
                 ),
             ],
           ),
@@ -528,7 +534,7 @@ class _DetailPageState extends State<DetailPage> {
     );
   }
 
-  void _openSourceSearch(String keyword) {
+  void _openSourceSearch(String keyword, {SearchScope? scope}) {
     final d = _detail;
     if (d == null) return;
     final source = Sources.byKey(d.sourceKey);
@@ -538,9 +544,31 @@ class _DetailPageState extends State<DetailPage> {
         builder: (_) => SourceSearchPage(
           sourceKey: d.sourceKey,
           initialKeyword: keyword,
+          initialScope: scope,
         ),
       ),
     );
+  }
+
+  SearchScope? _tagSearchScope(String key) {
+    switch (key.toLowerCase()) {
+      case 'author':
+      case 'authors':
+        return SearchScope.author;
+      case 'tag':
+      case 'tags':
+        return SearchScope.tag;
+      case 'actor':
+      case 'actors':
+      case 'character':
+      case 'characters':
+        return SearchScope.actor;
+      case 'work':
+      case 'works':
+        return SearchScope.title;
+      default:
+        return null;
+    }
   }
 
   Widget _readerRow(ThemeData t, bool isNovel) {
