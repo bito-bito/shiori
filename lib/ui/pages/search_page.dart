@@ -1,10 +1,14 @@
 import 'package:flutter/material.dart';
 
+import '../../ai/ai_models.dart';
+import '../../ai/ai_settings_store.dart';
 import '../../core/models.dart';
 import '../../core/source.dart';
 import '../../sources/registry.dart';
 import '../../store/stores.dart';
+import '../widgets/ai_search_sheet.dart';
 import '../widgets/search_item_card.dart';
+import 'ai_settings_page.dart';
 import 'detail_page.dart';
 import 'search_sources_page.dart';
 import 'source_search_page.dart';
@@ -151,6 +155,104 @@ class _SearchPageState extends State<SearchPage> {
     final next = select ? current.union(visible) : current.difference(visible);
     _prefs.setSelectedSources(next);
     setState(() {});
+  }
+
+  Future<void> _openAiSearch() async {
+    final ai = AiSettingsStore.instance;
+    if (!ai.configured) {
+      final go = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: Text(ai.hasKey ? 'AI 搜索已关闭' : '还没配置 AI 搜索'),
+          content: Text(
+            ai.hasKey
+                ? '在「源 → AI 设置」里打开 AI 搜索后再试。'
+                : '先在「源 → AI 设置」里填入 DeepSeek API Key，再回来用自然语言搜索。',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('取消'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('去设置'),
+            ),
+          ],
+        ),
+      );
+      if (go == true && mounted) {
+        await Navigator.of(context).push(
+          MaterialPageRoute(builder: (_) => const AiSettingsPage()),
+        );
+      }
+      return;
+    }
+
+    final enabled = Sources.searchableAll
+        .where((s) => SourceRegistry.instance.isEnabled(s.key))
+        .toList();
+    if (enabled.isEmpty) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('还没有启用的搜索源')),
+        );
+      }
+      return;
+    }
+
+    final plan = await showModalBottomSheet<AiSearchPlan>(
+      context: context,
+      isScrollControlled: true,
+      builder: (_) => AiSearchSheet(
+        sources: enabled,
+        currentMediaType: _prefs.mediaType,
+        currentSourceKeys: _prefs.selectedSources,
+      ),
+    );
+    if (plan == null || !mounted) return;
+    await _applyAiPlan(plan, enabled);
+  }
+
+  Future<void> _applyAiPlan(AiSearchPlan plan, List<Source> enabled) async {
+    final keyword = plan.keyword.trim();
+    if (keyword.isEmpty) return;
+    final matching = enabled
+        .where((s) => plan.mediaType == 'all' || s.type.name == plan.mediaType)
+        .toList();
+    if (matching.isEmpty) {
+      if (mounted) {
+        final label = plan.mediaType == 'novel'
+            ? '轻小说'
+            : plan.mediaType == 'comic'
+                ? '漫画'
+                : '搜索';
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('没有启用的$label源')),
+        );
+      }
+      return;
+    }
+    final matchingKeys = matching.map((s) => s.key).toSet();
+    final picked = <String>{
+      for (final key in plan.sourceKeys)
+        if (matchingKeys.contains(key)) key,
+    };
+
+    await _prefs.setScope('aggregate');
+    await _prefs.setMediaType(plan.mediaType);
+    if (picked.isNotEmpty) {
+      await _prefs.setSelectedSources(picked);
+    } else {
+      final currentMatching = _prefs.selectedSources.intersection(matchingKeys);
+      await _prefs.setSelectedSources(
+        currentMatching.isNotEmpty ? currentMatching : matchingKeys,
+      );
+    }
+    if (!mounted) return;
+    _controller.text = keyword;
+    _controller.selection = TextSelection.collapsed(offset: keyword.length);
+    await _runSearch(keyword);
   }
 
   List<Source> _candidateSources() {
@@ -326,6 +428,12 @@ class _SearchPageState extends State<SearchPage> {
                 style: t.textTheme.bodySmall
                     ?.copyWith(color: t.colorScheme.onSurfaceVariant),
               ),
+            ),
+          if (!_isLibrary)
+            IconButton(
+              tooltip: 'AI 搜索',
+              icon: const Icon(Icons.auto_awesome),
+              onPressed: _openAiSearch,
             ),
           IconButton(
             tooltip: '搜索',

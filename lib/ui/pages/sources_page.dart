@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../ai/ai_settings_store.dart';
 import '../../core/models.dart';
 import '../../core/net_config.dart';
 import '../../core/source.dart';
@@ -9,6 +10,7 @@ import '../../sources/legado_source.dart';
 import '../../sources/registry.dart';
 import '../../sources/repo.dart';
 import '../../store/stores.dart';
+import 'ai_settings_page.dart';
 import 'legado_sources_page.dart';
 
 class SourcesPage extends StatefulWidget {
@@ -28,8 +30,12 @@ class _SourcesPageState extends State<SourcesPage> {
   @override
   Widget build(BuildContext context) {
     final t = Theme.of(context);
-    final merged = Listenable.merge(
-        [SourceRegistry.instance, SourceRepos.instance, LegadoSourceStore.instance]);
+    final merged = Listenable.merge([
+      SourceRegistry.instance,
+      SourceRepos.instance,
+      LegadoSourceStore.instance,
+      AiSettingsStore.instance,
+    ]);
     return Scaffold(
       body: SafeArea(
         child: AnimatedBuilder(
@@ -64,6 +70,9 @@ class _SourcesPageState extends State<SourcesPage> {
                   ),
                 _sectionTitle(t, '网络'),
                 _networkTile(t),
+                const SizedBox(height: 18),
+                _sectionTitle(t, 'AI 搜索'),
+                _aiTile(t),
                 const SizedBox(height: 18),
                 _sectionTitle(t, 'Legado 书源'),
                 _legadoTile(t),
@@ -314,6 +323,53 @@ class _SourcesPageState extends State<SourcesPage> {
     final key = 'local_${name.hashCode.toUnsigned(32).toRadixString(16)}';
     final done = await SourceRepos.instance.importScript(key, name, script);
     if (done) Sources.loadInstalled();
+  }
+
+  Widget _aiTile(ThemeData t) {
+    final ai = AiSettingsStore.instance;
+    final subtitle = !ai.hasKey
+        ? '未配置 · 点击填写 DeepSeek API Key'
+        : ai.enabled
+            ? '已启用 · ${ai.model}'
+            : '已关闭 · ${ai.model}';
+    return InkWell(
+      borderRadius: BorderRadius.circular(12),
+      onTap: () async {
+        await Navigator.of(context).push(
+          MaterialPageRoute(builder: (_) => const AiSettingsPage()),
+        );
+        if (mounted) setState(() {});
+      },
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(14, 12, 10, 12),
+        decoration: BoxDecoration(
+          color: t.colorScheme.surfaceContainerHighest.withValues(alpha: .26),
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: Row(
+          children: [
+            const Icon(Icons.auto_awesome, size: 18),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('DeepSeek 搜索助手', style: t.textTheme.titleSmall),
+                  const SizedBox(height: 2),
+                  Text(
+                    subtitle,
+                    style: t.textTheme.bodySmall?.copyWith(
+                      color: t.colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const Icon(Icons.chevron_right, size: 18),
+          ],
+        ),
+      ),
+    );
   }
 
   Widget _legadoTile(ThemeData t) {

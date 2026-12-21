@@ -4,7 +4,7 @@
 **不含任何内容源**——源由用户自行导入（JS 脚本 / 规则 JSON / 本地 / WebDAV）。
 
 - 目标平台：iPhone、iPad（无 Mac，iOS 由 GitHub Actions 构建）
-- 当前版本：**0.11.2**（漫画图片分块还原 + 聚合搜索来源全选 + 源内分页搜索 + 搜索结果单行预览 + 站点标签分类与点标签搜索 + 本地 EPUB/TXT 书架 + 翻页阅读）
+- 当前版本：**0.12.0**（DeepSeek AI 搜索 + 漫画图片分块还原 + 聚合搜索来源全选 + 源内分页搜索 + 搜索结果单行预览 + 站点标签分类与点标签搜索 + 本地 EPUB/TXT 书架 + 翻页阅读）
 - 规划书：[docs/PLAN.md](docs/PLAN.md) · 源规范：[docs/SOURCE_SPEC.md](docs/SOURCE_SPEC.md) · 安装：[docs/IOS_INSTALL.md](docs/IOS_INSTALL.md) · 本地书库：[docs/LOCAL_LIBRARY.md](docs/LOCAL_LIBRARY.md)
 
 ## 在手机上先看一眼（Web 预览，无需签名）
@@ -43,6 +43,14 @@ iPhone / iPad 用 **Safari** 打开该地址 → 分享 → **添加到主屏幕
 - 阅读器会读取 Venera 源 `onImageLoad` 返回的请求头、图片 URL 覆盖和 `modifyImage`。
 - 禁漫等把整张图纵向切成多块后倒序排列的源，会先还原图片再显示；连续滚动和翻页模式都生效。
 - 图片请求也走 App 的代理与超时设置。
+
+## AI 搜索（DeepSeek）
+
+- 入口：搜索页右上角星光按钮。首次使用在「源 → AI 搜索 → DeepSeek 搜索助手」里填入 DeepSeek API Key，测试连接后保存。
+- DeepSeek 只负责把自然语言转换成搜索计划（关键词、漫画/小说/全部、从已启用源中选择），计划先给用户确认；真正的搜索、分页、标签仍由现有源执行。
+- 源 key 会做本地白名单校验；AI 不能安装源、改规则或读取 Cookie。DeepSeek 失败时可以回退到原文关键词搜索。
+- API Key 只保存在本机 App 数据目录，不进入源码；API 调用费用由用户自己的 DeepSeek 账号承担。
+- 当前只接了 AI 搜索规划；AI 重排、书架管理和书源管理下一阶段再做。
 
 ## 搜索与站点标签
 
