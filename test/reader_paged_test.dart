@@ -33,7 +33,7 @@ class _FakeNovelSource extends Source {
   ) async {
     return NovelContent([
       const Block.heading('起航'),
-      for (var i = 0; i < 80; i++)
+      for (var i = 0; i < 200; i++)
         Block.paragraph(
           '第 ${i + 1} 段。${'这是用于测试翻页布局的长文本内容。' * 3}',
         ),
@@ -89,12 +89,18 @@ void main() {
     final first = pageIndicator();
     expect(first, isNotEmpty);
     final total = int.parse(first.split(' / ').last);
-    expect(total, greaterThan(1));
+    expect(total, greaterThan(2));
 
     // 点页面右侧翻到下一页。
     await tester.tapAt(const Offset(720, 300));
     await tester.pumpAndSettle();
     expect(find.text('2 / $total').hitTestable(), findsOneWidget);
     expect(pageIndicator(), '2 / $total');
+
+    // 底部「下一页」箭头也能翻页（走 ReaderPage → 翻页视图的联动）。
+    await tester.tap(find.byTooltip('下一页'));
+    await tester.pumpAndSettle();
+    expect(find.text('3 / $total').hitTestable(), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 }
