@@ -143,6 +143,16 @@ class _SearchPageState extends State<SearchPage> {
     setState(() {});
   }
 
+  /// 聚合搜索：把当前筛选出来的源全部选中或取消，保留其它筛选条件下的选择。
+  void _setAllVisibleSources(List<Source> sources, bool select) {
+    if (sources.isEmpty) return;
+    final visible = sources.map((s) => s.key).toSet();
+    final current = _prefs.selectedSources;
+    final next = select ? current.union(visible) : current.difference(visible);
+    _prefs.setSelectedSources(next);
+    setState(() {});
+  }
+
   List<Source> _candidateSources() {
     final enabled = Sources.searchableAll
         .where((s) =>
@@ -460,6 +470,10 @@ class _SearchPageState extends State<SearchPage> {
 
   Widget _sourcesPanel(ThemeData t, List<Source> sources, Set<String> selected) {
     final online = _prefs.scope == 'online';
+    final selectedCount =
+        sources.where((s) => selected.contains(s.key)).length;
+    final allSelected =
+        sources.isNotEmpty && selectedCount == sources.length;
     return Container(
       decoration: BoxDecoration(
         color: t.colorScheme.surfaceContainerHighest.withValues(alpha: .22),
@@ -519,6 +533,33 @@ class _SearchPageState extends State<SearchPage> {
                           color: t.colorScheme.onSurfaceVariant,
                         ),
                       ),
+                    )
+                  else if (!online)
+                    Row(
+                      children: [
+                        Text(
+                          '已选 $selectedCount / ${sources.length}',
+                          style: t.textTheme.bodySmall?.copyWith(
+                            color: t.colorScheme.onSurfaceVariant,
+                          ),
+                        ),
+                        const Spacer(),
+                        TextButton.icon(
+                          onPressed: () =>
+                              _setAllVisibleSources(sources, !allSelected),
+                          icon: Icon(
+                            allSelected ? Icons.deselect : Icons.select_all,
+                            size: 18,
+                          ),
+                          label: Text(allSelected ? '取消全选' : '全选'),
+                          style: TextButton.styleFrom(
+                            visualDensity: VisualDensity.compact,
+                            padding: const EdgeInsets.symmetric(horizontal: 8),
+                            minimumSize: const Size(0, 32),
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          ),
+                        ),
+                      ],
                     ),
                   Wrap(
                     spacing: 8,
