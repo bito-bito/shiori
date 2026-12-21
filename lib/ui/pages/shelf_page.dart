@@ -12,6 +12,7 @@ import '../widgets/ai_shelf_sheet.dart';
 import '../widgets/book_cover.dart';
 import 'ai_settings_page.dart';
 import 'detail_page.dart';
+import 'netdisk_import_page.dart';
 
 class ShelfPage extends StatefulWidget {
   const ShelfPage({super.key});
@@ -70,7 +71,7 @@ class _ShelfPageState extends State<ShelfPage> {
                          ),
                        const SizedBox(width: 2),
                        TextButton.icon(
-                         onPressed: _importing ? null : _importLocalBooks,
+                         onPressed: _importing ? null : _showImportMenu,
                          icon: _importing
                              ? const SizedBox(
                                  width: 15,
@@ -272,7 +273,7 @@ class _ShelfPageState extends State<ShelfPage> {
           Text(
               subtitle ??
                   (shelfEmpty
-                      ? '点右上角「导入」选择 EPUB / TXT，或去「发现」搜一本'
+                      ? '点右上角「导入」选择本地 EPUB / TXT，或粘贴百度 / 夸克分享链接'
                       : '详情页右上角可以标星'),
               textAlign: TextAlign.center,
               style: t.textTheme.bodySmall?.copyWith(
@@ -284,9 +285,9 @@ class _ShelfPageState extends State<ShelfPage> {
           if (shelfEmpty) ...[
             const SizedBox(height: 18),
             FilledButton.tonalIcon(
-              onPressed: _importing ? null : _importLocalBooks,
+              onPressed: _importing ? null : _showImportMenu,
               icon: const Icon(Icons.file_upload_outlined, size: 18),
-              label: const Text('导入 EPUB / TXT'),
+              label: const Text('导入书籍'),
             ),
           ],
         ],
@@ -355,6 +356,40 @@ class _ShelfPageState extends State<ShelfPage> {
         );
       },
     );
+  }
+
+  Future<void> _showImportMenu() async {
+    if (_importing) return;
+    final choice = await showModalBottomSheet<String>(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.file_upload_outlined),
+              title: const Text('本地 EPUB / TXT'),
+              subtitle: const Text('从文件选择器导入'),
+              onTap: () => Navigator.pop(ctx, 'local'),
+            ),
+            ListTile(
+              leading: const Icon(Icons.cloud_download_outlined),
+              title: const Text('百度 / 夸克分享链接'),
+              subtitle: const Text('粘贴网盘链接，解析 TXT / EPUB 并一键导入'),
+              onTap: () => Navigator.pop(ctx, 'netdisk'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (!mounted) return;
+    if (choice == 'local') {
+      await _importLocalBooks();
+    } else if (choice == 'netdisk') {
+      await Navigator.of(context).push(
+        MaterialPageRoute(builder: (_) => const NetdiskImportPage()),
+      );
+    }
   }
 
   Future<void> _openAiShelf() async {

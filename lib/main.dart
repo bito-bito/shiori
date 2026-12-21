@@ -5,6 +5,7 @@ import 'core/net_config.dart';
 import 'legado/cookies.dart';
 import 'legado/store.dart';
 import 'local/local_store.dart';
+import 'netdisk/netdisk_account_store.dart';
 import 'sources/registry.dart';
 import 'sources/repo.dart';
 import 'store/stores.dart';
@@ -14,6 +15,7 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await NetConfig.instance.load();
   await AiSettingsStore.instance.load();
+  await NetdiskAccountStore.instance.load();
   await SourceRegistry.instance.load();
   await ShelfStore.instance.load();
   await HistoryStore.instance.load();
