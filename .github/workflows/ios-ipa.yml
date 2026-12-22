@@ -1,12 +1,11 @@
 name: ios-ipa
 
-# 无 Mac 方案：所有 iOS 产物都由 GitHub 托管的 macOS runner 编译。
-# 公开仓库的标准 runner 免费且不计入额度，私有仓库每月仅约 200 分钟 macOS 额度。
+# 无 Mac 方案：iOS 产物由 GitHub 托管的 macOS runner 编译。
+# 2026-12 起 GitHub 托管 macOS 池容量不足，排队 15 分钟拿不到 runner 会直接取消；
+# 为避免每次提交/打标签都产生失败邮件，自动触发暂时关闭，只保留手动 workflow_dispatch。
+# 没有 Mac 时优先使用仓库根目录的 codemagic.yaml 走 Codemagic 云构建。
 
 on:
-  push:
-    branches: [main]
-    tags: ['v*']
   workflow_dispatch:
 
 permissions:

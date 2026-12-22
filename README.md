@@ -107,9 +107,18 @@ iPhone / iPad 用 **Safari** 打开该地址 → 分享 → **添加到主屏幕
 
 ## 拿到 ipa
 
-1. 推到 GitHub，`Actions → ios-ipa` 自动跑（首次约 6–10 分钟）。
-2. 跑完在 Artifacts 里下 `Shiori-unsigned-ipa`；打 tag（`v0.1.0`）会自动挂到 Release。
+1. 在 `Actions → ios-ipa` 里手动 Run workflow（GitHub macOS 池容量不足，自动触发已暂时关闭）。
+2. 跑完在 Artifacts 里下 `Shiori-unsigned-ipa`；对 tag 手动触发会挂到 Release。
 3. 按 [docs/IOS_INSTALL.md](docs/IOS_INSTALL.md) 签名安装。
+
+### 没有 Mac 时的云构建（Codemagic）
+
+GitHub 托管的 macOS 运行池容量不足时，可以用免费额度的 Codemagic 云 Mac 构建无签名 IPA，不需要本地 Mac：
+
+1. 打开 <https://codemagic.io>，用 GitHub 登录并授权访问本仓库。
+2. 添加应用，选择本仓库和 `main` 分支；仓库根目录已提供 `codemagic.yaml`。
+3. 选择工作流 `Shiori unsigned iOS IPA`，开始构建；完成后在 Artifacts 下载 `Shiori-0.16.0-unsigned.ipa`。
+4. 把 IPA 放到本机后用 Sideloadly 安装；免费个人 Apple ID 的签名 7 天过期。
 
 ## 本地构建（可选，需要 Flutter）
 

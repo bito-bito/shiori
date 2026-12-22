@@ -1,0 +1,69 @@
+workflows:
+  ios-unsigned:
+    name: Shiori unsigned iOS IPA
+    instance_type: mac_mini_m2
+    max_build_duration: 120
+    environment:
+      flutter: "3.50.2"
+      xcode: "16.4"
+    scripts:
+      - name: Ensure iOS project exists
+        script: |
+          set -e
+          if [ ! -d "ios" ]; then
+            flutter create --platforms=ios --org io --project-name shiori .
+          fi
+
+      - name: Raise iOS deployment target
+        script: |
+          set -e
+          if [ -f ios/Podfile ]; then
+            if grep -q "^platform :ios" ios/Podfile; then
+              sed -i '' "s/^platform :ios, .*/platform :ios, '15.0'/" ios/Podfile
+            elif grep -q "# *platform :ios" ios/Podfile; then
+              sed -i '' "s/^# *platform :ios, .*/platform :ios, '15.0'/" ios/Podfile
+            else
+              printf "platform :ios, '15.0'\n\n" | cat - ios/Podfile > ios/Podfile.tmp
+              mv ios/Podfile.tmp ios/Podfile
+            fi
+          fi
+          sed -i '' "s/IPHONEOS_DEPLOYMENT_TARGET = [0-9.]*/IPHONEOS_DEPLOYMENT_TARGET = 15.0/g" ios/Runner.xcodeproj/project.pbxproj
+          if [ -f ios/Flutter/AppFrameworkInfo.plist ]; then
+            /usr/libexec/PlistBuddy -c "Set :MinimumOSVersion 15.0" ios/Flutter/AppFrameworkInfo.plist || true
+          fi
+
+      - name: Add photo library usage descriptions
+        script: |
+          set -e
+          for key in NSPhotoLibraryAddUsageDescription NSPhotoLibraryUsageDescription; do
+            /usr/libexec/PlistBuddy -c "Delete :$key" ios/Runner/Info.plist 2>/dev/null || true
+            /usr/libexec/PlistBuddy -c "Add :$key string '保存漫画图片到相册需要访问照片'" ios/Runner/Info.plist
+          done
+
+      - name: Install dependencies
+        script: |
+          set -e
+          flutter pub get
+
+      - name: Build unsigned iOS app
+        script: |
+          set -e
+          flutter build ios --release --no-codesign
+
+      - name: Package unsigned IPA
+        script: |
+          set -e
+          APP="build/ios/iphoneos/Runner.app"
+          test -d "$APP"
+          VERSION=$(sed -n 's/^version: *\([^+ ]*\).*/\1/p' pubspec.yaml | head -n1)
+          NAME="Shiori-${VERSION}-unsigned.ipa"
+          rm -rf Payload && mkdir -p Payload
+          cp -R "$APP" Payload/
+          zip -qry "$NAME" Payload
+          rm -rf Payload
+          ls -lh "$NAME"
+          unzip -l "$NAME" > listing.txt
+          grep -q "Payload/Runner.app/Runner" listing.txt
+          rm -f listing.txt
+    artifacts:
+      - Shiori-*-unsigned.ipa
