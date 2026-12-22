@@ -180,7 +180,7 @@ class JsBridge {
   Future<dynamic> _http(Map<String, dynamic> req, {bool wantBytes = false}) async {
     final method = ((req['method'] as String?) ?? 'GET').toUpperCase();
     var urlStr = req['url'] as String? ?? '';
-    if (sourceKey == 'jm' && searchScope != SearchScope.all) {
+    if (sourceKey == 'jm' && searchScope.jmMainTag > 0) {
       urlStr = applyJmSearchScope(urlStr, searchScope);
     }
     final headers = <String, String>{};
@@ -342,7 +342,7 @@ class JsBridge {
 /// 把搜索字段范围写进禁漫搜索地址的 `main_tag` 参数。
 /// 只处理 `/search` 且带 `search_query` 的地址，其它请求原样返回。
 String applyJmSearchScope(String url, SearchScope scope) {
-  if (scope == SearchScope.all) return url;
+  if (scope.jmMainTag <= 0) return url;
   final uri = Uri.tryParse(url);
   if (uri == null) return url;
   if (!uri.path.endsWith('/search')) return url;

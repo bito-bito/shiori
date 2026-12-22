@@ -5,9 +5,11 @@ enum MediaType { comic, novel }
 
 /// 搜索字段范围。Venera 源接口没有统一的字段参数，目前禁漫源用
 /// `main_tag` 映射（0 综合 / 1 作品 / 2 作者 / 3 标签 / 4 角色）。
+/// [all] 是 App 层的“全字段”：依次查下面五个范围并合并去重。
 enum SearchScope {
-  all('综合', 0),
-  title('作品名', 1),
+  all('全字段', 0),
+  site('综合', 0),
+  work('作品', 1),
   author('作者', 2),
   tag('标签', 3),
   actor('角色', 4);
@@ -16,10 +18,21 @@ enum SearchScope {
 
   final String label;
 
-  /// 禁漫 `/search` 的 `main_tag` 参数。
+  /// 禁漫 `/search` 的 `main_tag` 参数；0 表示不附加参数。
   final int jmMainTag;
 
+  /// 全字段搜索时依次查询的范围。
+  static const List<SearchScope> fieldScopes = [
+    SearchScope.site,
+    SearchScope.work,
+    SearchScope.author,
+    SearchScope.tag,
+    SearchScope.actor,
+  ];
+
   static SearchScope fromName(String? value) {
+    // 0.15.0 的旧名称：title 实际对应综合搜索。
+    if (value == 'title') return SearchScope.site;
     for (final scope in values) {
       if (scope.name == value) return scope;
     }
@@ -56,6 +69,25 @@ class SearchPageResult {
 
   /// 源给出的总页数；没有提供时为 null，由调用方继续翻页直到空页。
   final int? maxPage;
+}
+
+/// 合并多次搜索的结果：按 sourceKey + id 去重，取最大的 maxPage。
+///
+/// 用于禁漫“全字段”搜索，把综合/作品/作者/标签/角色五次查询拼成一个结果页。
+SearchPageResult mergeSearchResults(Iterable<SearchPageResult> results) {
+  final seen = <String>{};
+  final items = <SearchItem>[];
+  int? maxPage;
+  for (final result in results) {
+    for (final item in result.items) {
+      if (seen.add('${item.sourceKey}\u0000${item.id}')) items.add(item);
+    }
+    final pages = result.maxPage;
+    if (pages != null && (maxPage == null || pages > maxPage)) {
+      maxPage = pages;
+    }
+  }
+  return SearchPageResult(items: items, maxPage: maxPage);
 }
 
 /// 源声明的一个搜索选项组（例如禁漫的「排序」）。

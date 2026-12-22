@@ -352,6 +352,15 @@ class _SourceSearchPageState extends State<SourceSearchPage> {
                         ),
                     ],
                   ),
+                  if (_scope == SearchScope.all) ...[
+                    const SizedBox(height: 4),
+                    Text(
+                      '会同时查综合、作品、作者、标签、角色并合并去重',
+                      style: t.textTheme.bodySmall?.copyWith(
+                        color: t.colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
                 ],
               ),
             ),

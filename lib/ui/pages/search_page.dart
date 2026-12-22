@@ -803,7 +803,14 @@ class _SearchPageState extends State<SearchPage> {
           ),
           const SizedBox(height: 6),
           Text(
-            '作者/标签/角色目前禁漫（JM）源生效，其它源按综合搜索。',
+            '全字段会同时搜索综合、作品、作者、标签、角色并合并去重；目前仅禁漫（JM）支持，其它源按默认搜索。',
+            style: t.textTheme.bodySmall?.copyWith(
+              color: t.colorScheme.onSurfaceVariant,
+            ),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            '禁漫按整词匹配：输入 Kawa 不会自动命中 KawaGawa，可输入完整作者名或点作者标签。',
             style: t.textTheme.bodySmall?.copyWith(
               color: t.colorScheme.onSurfaceVariant,
             ),

@@ -236,8 +236,9 @@ $script
     List<String>? options,
     SearchScope scope = SearchScope.all,
   }) async {
-    if (key != 'jm' || scope == SearchScope.all) {
-      return searchPage(keyword, page: page, options: options);
+    if (key != 'jm') return searchPage(keyword, page: page, options: options);
+    if (scope == SearchScope.all) {
+      return _searchAllFields(keyword, page: page, options: options);
     }
     await _ensure();
     final bridge = _bridge;
@@ -248,6 +249,37 @@ $script
     } finally {
       bridge.searchScope = SearchScope.all;
     }
+  }
+
+  /// 禁漫全字段搜索：同一页依次查询综合/作品/作者/标签/角色，合并去重。
+  ///
+  /// 源引擎的 `globalThis.__a` 和桥接的搜索范围都是共享状态，因此这里必须
+  /// 顺序执行；并发调用会让不同范围的参数互相覆盖。
+  Future<SearchPageResult> _searchAllFields(
+    String keyword, {
+    int page = 1,
+    List<String>? options,
+  }) async {
+    final results = <SearchPageResult>[];
+    Object? firstError;
+    for (final field in SearchScope.fieldScopes) {
+      try {
+        results.add(await searchPageScoped(
+          keyword,
+          page: page,
+          options: options,
+          scope: field,
+        ));
+      } catch (e) {
+        firstError ??= e;
+      }
+    }
+    if (results.isEmpty) {
+      final error = firstError;
+      if (error is SourceException) throw error;
+      throw SourceException('搜索失败：$error');
+    }
+    return mergeSearchResults(results);
   }
 
   @override

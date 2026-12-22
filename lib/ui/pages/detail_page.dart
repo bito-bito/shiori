@@ -439,7 +439,7 @@ class _DetailPageState extends State<DetailPage> {
               if (canSearch)
                 TextButton.icon(
                   onPressed: () =>
-                      _openSourceSearch(d.title, scope: SearchScope.title),
+                      _openSourceSearch(d.title, scope: SearchScope.site),
                   icon: const Icon(Icons.search, size: 18),
                   label: const Text('在该站搜索'),
                   style: TextButton.styleFrom(
@@ -565,7 +565,7 @@ class _DetailPageState extends State<DetailPage> {
         return SearchScope.actor;
       case 'work':
       case 'works':
-        return SearchScope.title;
+        return SearchScope.work;
       default:
         return null;
     }
