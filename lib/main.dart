@@ -8,6 +8,7 @@ import 'local/local_store.dart';
 import 'netdisk/netdisk_account_store.dart';
 import 'sources/registry.dart';
 import 'sources/repo.dart';
+import 'store/chapter_cache_store.dart';
 import 'store/jm_domain_store.dart';
 import 'store/stores.dart';
 import 'ui/app_shell.dart';
@@ -23,6 +24,7 @@ Future<void> main() async {
   await SearchPrefsStore.instance.load();
   await ReaderPrefsStore.instance.load();
   await SourceRepos.instance.load();
+  await ChapterCacheStore.instance.load();
   await JmDomainStore.instance.load();
   await LegadoSourceStore.instance.load();
   await LegadoCookieStore.instance.load();

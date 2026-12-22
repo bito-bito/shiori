@@ -23,7 +23,9 @@ class SourceRegistry extends ChangeNotifier {
     final rows = await _store.readList();
     _disabled
       ..clear()
-      ..addAll(rows.map((e) => e['key'] as String? ?? '').where((e) => e.isNotEmpty));
+      ..addAll(
+        rows.map((e) => e['key'] as String? ?? '').where((e) => e.isNotEmpty),
+      );
     _loaded = true;
     notifyListeners();
   }
@@ -35,7 +37,9 @@ class SourceRegistry extends ChangeNotifier {
       _disabled.add(key);
     }
     notifyListeners();
-    await _store.writeList([for (final k in _disabled) {'key': k}]);
+    await _store.writeList([
+      for (final k in _disabled) {'key': k},
+    ]);
   }
 }
 
@@ -260,15 +264,15 @@ class SearchPrefsStore extends ChangeNotifier {
   }
 
   Future<void> _persist() => _store.writeList([
-        {
-          'scope': _scope,
-          'mediaType': _mediaType,
-          'searchScope': _searchScope.name,
-          'selectionInitialized': _selectionInitialized,
-          'sources': _sources.toList(),
-          'history': _history,
-        }
-      ]);
+    {
+      'scope': _scope,
+      'mediaType': _mediaType,
+      'searchScope': _searchScope.name,
+      'selectionInitialized': _selectionInitialized,
+      'sources': _sources.toList(),
+      'history': _history,
+    },
+  ]);
 
   Future<void> setMediaType(String type) async {
     if (_mediaType == type) return;
@@ -345,6 +349,8 @@ class ReaderPrefsStore extends ChangeNotifier {
   double _marginPct = 0;
   bool _nightDim = false;
   bool _showStatusBar = true;
+  double _brightness = 1.0;
+  double _autoSpeed = 5.0;
 
   bool get loaded => _loaded;
   String get comicMode => _comicMode;
@@ -353,6 +359,8 @@ class ReaderPrefsStore extends ChangeNotifier {
   double get marginPct => _marginPct;
   bool get nightDim => _nightDim;
   bool get showStatusBar => _showStatusBar;
+  double get brightness => _brightness;
+  double get autoSpeed => _autoSpeed;
 
   Future<void> load() async {
     final rows = await _store.readList();
@@ -361,24 +369,34 @@ class ReaderPrefsStore extends ChangeNotifier {
       _comicMode = (r['comicMode'] as String?) ?? 'continuous';
       _clickTurn = r['clickTurn'] != false;
       _pageAnimation = r['pageAnimation'] != false;
-      _marginPct = ((r['marginPct'] as num?)?.toDouble() ?? 0).clamp(0, 30).toDouble();
+      _marginPct = ((r['marginPct'] as num?)?.toDouble() ?? 0)
+          .clamp(0, 30)
+          .toDouble();
       _nightDim = r['nightDim'] == true;
       _showStatusBar = r['showStatusBar'] != false;
+      _brightness = ((r['brightness'] as num?)?.toDouble() ?? 1.0)
+          .clamp(0.1, 1.0)
+          .toDouble();
+      _autoSpeed = ((r['autoSpeed'] as num?)?.toDouble() ?? 5.0)
+          .clamp(1.0, 10.0)
+          .toDouble();
     }
     _loaded = true;
     notifyListeners();
   }
 
   Future<void> _persist() => _store.writeList([
-        {
-          'comicMode': _comicMode,
-          'clickTurn': _clickTurn,
-          'pageAnimation': _pageAnimation,
-          'marginPct': _marginPct,
-          'nightDim': _nightDim,
-          'showStatusBar': _showStatusBar,
-        }
-      ]);
+    {
+      'comicMode': _comicMode,
+      'clickTurn': _clickTurn,
+      'pageAnimation': _pageAnimation,
+      'marginPct': _marginPct,
+      'nightDim': _nightDim,
+      'showStatusBar': _showStatusBar,
+      'brightness': _brightness,
+      'autoSpeed': _autoSpeed,
+    },
+  ]);
 
   Future<void> setComicMode(String v) async {
     _comicMode = v;
@@ -412,6 +430,22 @@ class ReaderPrefsStore extends ChangeNotifier {
 
   Future<void> setShowStatusBar(bool v) async {
     _showStatusBar = v;
+    notifyListeners();
+    await _persist();
+  }
+
+  Future<void> setBrightness(double v) async {
+    final next = v.clamp(0.1, 1.0).toDouble();
+    if ((_brightness - next).abs() < 0.001) return;
+    _brightness = next;
+    notifyListeners();
+    await _persist();
+  }
+
+  Future<void> setAutoSpeed(double v) async {
+    final next = v.clamp(1.0, 10.0).toDouble();
+    if ((_autoSpeed - next).abs() < 0.001) return;
+    _autoSpeed = next;
     notifyListeners();
     await _persist();
   }

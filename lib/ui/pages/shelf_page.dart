@@ -12,6 +12,7 @@ import '../widgets/ai_shelf_sheet.dart';
 import '../widgets/book_cover.dart';
 import 'ai_settings_page.dart';
 import 'detail_page.dart';
+import 'downloads_page.dart';
 import 'netdisk_import_page.dart';
 
 class ShelfPage extends StatefulWidget {
@@ -32,9 +33,10 @@ class _ShelfPageState extends State<ShelfPage> {
     return Scaffold(
       body: SafeArea(
         child: AnimatedBuilder(
-          animation: Listenable.merge(
-            [ShelfStore.instance, HistoryStore.instance],
-          ),
+          animation: Listenable.merge([
+            ShelfStore.instance,
+            HistoryStore.instance,
+          ]),
           builder: (context, _) {
             final all = ShelfStore.instance.items;
             final items = _visibleItems(all);
@@ -45,47 +47,72 @@ class _ShelfPageState extends State<ShelfPage> {
                   padding: const EdgeInsets.fromLTRB(20, 16, 20, 4),
                   child: Row(
                     children: [
-                       Text('书架', style: t.textTheme.headlineMedium?.copyWith(
-                        fontWeight: FontWeight.w700, letterSpacing: 2)),
-                       const Spacer(),
-                       if (all.isNotEmpty)
-                         Text(
-                           items.length == all.length
-                               ? '${all.length} 部'
-                               : '${items.length}/${all.length} 部',
-                           style: t.textTheme.bodySmall?.copyWith(
-                             color: t.colorScheme.onSurfaceVariant,
-                           ),
-                         ),
-                       if (all.isNotEmpty)
-                         IconButton(
-                           tooltip: 'AI 整理书架',
-                           icon: const Icon(Icons.auto_awesome, size: 20),
-                           onPressed: _openAiShelf,
-                           visualDensity: VisualDensity.compact,
-                           padding: EdgeInsets.zero,
-                           constraints: const BoxConstraints(
-                             minWidth: 38,
-                             minHeight: 38,
-                           ),
-                         ),
-                       const SizedBox(width: 2),
-                       TextButton.icon(
-                         onPressed: _importing ? null : _showImportMenu,
-                         icon: _importing
-                             ? const SizedBox(
-                                 width: 15,
-                                 height: 15,
-                                 child: CircularProgressIndicator(strokeWidth: 2),
-                               )
-                             : const Icon(Icons.file_upload_outlined, size: 17),
-                         label: Text(_importing ? '导入中' : '导入'),
-                         style: TextButton.styleFrom(
-                           padding: const EdgeInsets.symmetric(horizontal: 8),
-                           minimumSize: const Size(0, 36),
-                           tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                         ),
-                       ),
+                      Text(
+                        '书架',
+                        style: t.textTheme.headlineMedium?.copyWith(
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: 2,
+                        ),
+                      ),
+                      const Spacer(),
+                      if (all.isNotEmpty)
+                        Text(
+                          items.length == all.length
+                              ? '${all.length} 部'
+                              : '${items.length}/${all.length} 部',
+                          style: t.textTheme.bodySmall?.copyWith(
+                            color: t.colorScheme.onSurfaceVariant,
+                          ),
+                        ),
+                      IconButton(
+                        tooltip: '本地下载',
+                        icon: const Icon(
+                          Icons.download_for_offline_outlined,
+                          size: 20,
+                        ),
+                        onPressed: () => Navigator.of(context).push(
+                          MaterialPageRoute(
+                            builder: (_) => const DownloadsPage(),
+                          ),
+                        ),
+                        visualDensity: VisualDensity.compact,
+                        padding: EdgeInsets.zero,
+                        constraints: const BoxConstraints(
+                          minWidth: 38,
+                          minHeight: 38,
+                        ),
+                      ),
+                      if (all.isNotEmpty)
+                        IconButton(
+                          tooltip: 'AI 整理书架',
+                          icon: const Icon(Icons.auto_awesome, size: 20),
+                          onPressed: _openAiShelf,
+                          visualDensity: VisualDensity.compact,
+                          padding: EdgeInsets.zero,
+                          constraints: const BoxConstraints(
+                            minWidth: 38,
+                            minHeight: 38,
+                          ),
+                        ),
+                      const SizedBox(width: 2),
+                      TextButton.icon(
+                        onPressed: _importing ? null : _showImportMenu,
+                        icon: _importing
+                            ? const SizedBox(
+                                width: 15,
+                                height: 15,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                ),
+                              )
+                            : const Icon(Icons.file_upload_outlined, size: 17),
+                        label: Text(_importing ? '导入中' : '导入'),
+                        style: TextButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(horizontal: 8),
+                          minimumSize: const Size(0, 36),
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        ),
+                      ),
                     ],
                   ),
                 ),
@@ -94,11 +121,15 @@ class _ShelfPageState extends State<ShelfPage> {
                     padding: const EdgeInsets.fromLTRB(16, 6, 16, 6),
                     child: Row(
                       children: [
-                        _chip(t, '全部', !_onlyFavorite && _aiShelfPlan == null,
-                            () => setState(() {
-                                  _onlyFavorite = false;
-                                  _aiShelfPlan = null;
-                                })),
+                        _chip(
+                          t,
+                          '全部',
+                          !_onlyFavorite && _aiShelfPlan == null,
+                          () => setState(() {
+                            _onlyFavorite = false;
+                            _aiShelfPlan = null;
+                          }),
+                        ),
                         const SizedBox(width: 8),
                         _chip(
                           t,
@@ -118,14 +149,18 @@ class _ShelfPageState extends State<ShelfPage> {
                     child: Container(
                       padding: const EdgeInsets.fromLTRB(12, 8, 6, 8),
                       decoration: BoxDecoration(
-                        color:
-                            t.colorScheme.primaryContainer.withValues(alpha: .32),
+                        color: t.colorScheme.primaryContainer.withValues(
+                          alpha: .32,
+                        ),
                         borderRadius: BorderRadius.circular(12),
                       ),
                       child: Row(
                         children: [
-                          Icon(Icons.auto_awesome,
-                              size: 16, color: t.colorScheme.primary),
+                          Icon(
+                            Icons.auto_awesome,
+                            size: 16,
+                            color: t.colorScheme.primary,
+                          ),
                           const SizedBox(width: 8),
                           Expanded(
                             child: Text(
@@ -147,9 +182,7 @@ class _ShelfPageState extends State<ShelfPage> {
                     ),
                   ),
                 Expanded(
-                  child: items.isEmpty
-                      ? _emptyState(t, all)
-                      : _grid(t, items),
+                  child: items.isEmpty ? _emptyState(t, all) : _grid(t, items),
                 ),
               ],
             );
@@ -240,8 +273,14 @@ class _ShelfPageState extends State<ShelfPage> {
               : t.colorScheme.surfaceContainerHighest.withValues(alpha: .25),
           borderRadius: BorderRadius.circular(20),
         ),
-        child: Text(label, style: t.textTheme.labelMedium?.copyWith(
-          color: selected ? t.colorScheme.primary : t.colorScheme.onSurfaceVariant)),
+        child: Text(
+          label,
+          style: t.textTheme.labelMedium?.copyWith(
+            color: selected
+                ? t.colorScheme.primary
+                : t.colorScheme.onSurfaceVariant,
+          ),
+        ),
       ),
     );
   }
@@ -259,29 +298,30 @@ class _ShelfPageState extends State<ShelfPage> {
         mainAxisSize: MainAxisSize.min,
         children: [
           Icon(
-              icon ??
-                  (shelfEmpty
-                      ? Icons.auto_stories_outlined
-                      : Icons.star_border),
-              size: 54,
-              color: t.colorScheme.onSurfaceVariant.withValues(alpha: .5)),
+            icon ??
+                (shelfEmpty ? Icons.auto_stories_outlined : Icons.star_border),
+            size: 54,
+            color: t.colorScheme.onSurfaceVariant.withValues(alpha: .5),
+          ),
           const SizedBox(height: 12),
-          Text(title ?? (shelfEmpty ? '书架还空着' : '还没有收藏'),
-              style: t.textTheme.bodyMedium?.copyWith(
-                color: t.colorScheme.onSurfaceVariant)),
+          Text(
+            title ?? (shelfEmpty ? '书架还空着' : '还没有收藏'),
+            style: t.textTheme.bodyMedium?.copyWith(
+              color: t.colorScheme.onSurfaceVariant,
+            ),
+          ),
           const SizedBox(height: 4),
           Text(
-              subtitle ??
-                  (shelfEmpty
-                      ? '点右上角「导入」选择本地 EPUB / TXT，或粘贴百度 / 夸克分享链接'
-                      : '详情页右上角可以标星'),
-              textAlign: TextAlign.center,
-              style: t.textTheme.bodySmall?.copyWith(
-                color: t.colorScheme.onSurfaceVariant.withValues(alpha: .7))),
-          if (action != null) ...[
-            const SizedBox(height: 18),
-            action,
-          ],
+            subtitle ??
+                (shelfEmpty
+                    ? '点右上角「导入」选择本地 EPUB / TXT，或粘贴百度 / 夸克分享链接'
+                    : '详情页右上角可以标星'),
+            textAlign: TextAlign.center,
+            style: t.textTheme.bodySmall?.copyWith(
+              color: t.colorScheme.onSurfaceVariant.withValues(alpha: .7),
+            ),
+          ),
+          if (action != null) ...[const SizedBox(height: 18), action],
           if (shelfEmpty) ...[
             const SizedBox(height: 18),
             FilledButton.tonalIcon(
@@ -308,9 +348,12 @@ class _ShelfPageState extends State<ShelfPage> {
       itemBuilder: (context, i) {
         final it = items[i];
         return GestureDetector(
-          onTap: () => Navigator.of(context).push(MaterialPageRoute(
-            builder: (_) => DetailPage(sourceKey: it.sourceKey, workId: it.id),
-          )),
+          onTap: () => Navigator.of(context).push(
+            MaterialPageRoute(
+              builder: (_) =>
+                  DetailPage(sourceKey: it.sourceKey, workId: it.id),
+            ),
+          ),
           onLongPress: () => _showActions(context, it),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -322,13 +365,18 @@ class _ShelfPageState extends State<ShelfPage> {
                     fit: StackFit.expand,
                     children: [
                       it.cover == null
-                          ? Container(color: t.colorScheme.surfaceContainerHighest)
+                          ? Container(
+                              color: t.colorScheme.surfaceContainerHighest,
+                            )
                           : BookCover(
                               url: it.cover,
                               fit: BoxFit.cover,
                               errorBuilder: (_) => Container(
                                 color: t.colorScheme.surfaceContainerHighest,
-                                child: const Icon(Icons.broken_image_outlined, size: 18),
+                                child: const Icon(
+                                  Icons.broken_image_outlined,
+                                  size: 18,
+                                ),
                               ),
                             ),
                       if (it.favorite)
@@ -341,7 +389,11 @@ class _ShelfPageState extends State<ShelfPage> {
                               color: Colors.black.withValues(alpha: .55),
                               borderRadius: BorderRadius.circular(20),
                             ),
-                            child: const Icon(Icons.star, size: 12, color: Color(0xFFE8C46A)),
+                            child: const Icon(
+                              Icons.star,
+                              size: 12,
+                              color: Color(0xFFE8C46A),
+                            ),
                           ),
                         ),
                     ],
@@ -349,8 +401,12 @@ class _ShelfPageState extends State<ShelfPage> {
                 ),
               ),
               const SizedBox(height: 6),
-              Text(it.title, maxLines: 2, overflow: TextOverflow.ellipsis,
-                  style: t.textTheme.labelMedium),
+              Text(
+                it.title,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: t.textTheme.labelMedium,
+              ),
             ],
           ),
         );
@@ -386,9 +442,9 @@ class _ShelfPageState extends State<ShelfPage> {
     if (choice == 'local') {
       await _importLocalBooks();
     } else if (choice == 'netdisk') {
-      await Navigator.of(context).push(
-        MaterialPageRoute(builder: (_) => const NetdiskImportPage()),
-      );
+      await Navigator.of(
+        context,
+      ).push(MaterialPageRoute(builder: (_) => const NetdiskImportPage()));
     }
   }
 
@@ -417,9 +473,9 @@ class _ShelfPageState extends State<ShelfPage> {
         ),
       );
       if (go == true && mounted) {
-        await Navigator.of(context).push(
-          MaterialPageRoute(builder: (_) => const AiSettingsPage()),
-        );
+        await Navigator.of(
+          context,
+        ).push(MaterialPageRoute(builder: (_) => const AiSettingsPage()));
       }
       return;
     }
@@ -427,9 +483,9 @@ class _ShelfPageState extends State<ShelfPage> {
     final all = ShelfStore.instance.items;
     if (all.isEmpty) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('书架还是空的')),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text('书架还是空的')));
       }
       return;
     }
@@ -455,18 +511,20 @@ class _ShelfPageState extends State<ShelfPage> {
     final all = ShelfStore.instance.items;
     final historyUids = {for (final h in HistoryStore.instance.items) h.uid};
     final matches = all
-        .where((item) => shelfItemMatchesAiPlan(
-              item,
-              plan,
-              hasRead: _itemHasRead(item, historyUids),
-              sourceType: _sourceType(item),
-            ))
+        .where(
+          (item) => shelfItemMatchesAiPlan(
+            item,
+            plan,
+            hasRead: _itemHasRead(item, historyUids),
+            sourceType: _sourceType(item),
+          ),
+        )
         .toList();
     final desired = plan.action == 'favorite'
         ? true
         : plan.action == 'unfavorite'
-            ? false
-            : null;
+        ? false
+        : null;
     if (desired != null) {
       final targets = <String>[
         for (final item in matches)
@@ -499,9 +557,9 @@ class _ShelfPageState extends State<ShelfPage> {
           _aiShelfPlan = displayPlan.hasFilter ? displayPlan : null;
           _onlyFavorite = false;
         });
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('已$label ${targets.length} 部')),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('已$label ${targets.length} 部')));
         return;
       }
       if (!mounted) return;
@@ -528,9 +586,9 @@ class _ShelfPageState extends State<ShelfPage> {
       _onlyFavorite = false;
     });
     if (matches.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('没有符合这个条件的书')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('没有符合这个条件的书')));
     }
   }
 
@@ -561,9 +619,9 @@ class _ShelfPageState extends State<ShelfPage> {
       files = await openFiles(acceptedTypeGroups: const [group]);
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('打不开文件选择器：${_shortError(e)}')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('打不开文件选择器：${_shortError(e)}')));
       return;
     }
     if (files.isEmpty) return;
@@ -577,13 +635,15 @@ class _ShelfPageState extends State<ShelfPage> {
           fileName: file.name,
           bytes: bytes,
         );
-        await ShelfStore.instance.add(ShelfItem(
-          sourceKey: 'local',
-          id: meta.id,
-          title: meta.title,
-          cover: meta.cover,
-          author: meta.author,
-        ));
+        await ShelfStore.instance.add(
+          ShelfItem(
+            sourceKey: 'local',
+            id: meta.id,
+            title: meta.title,
+            cover: meta.cover,
+            author: meta.author,
+          ),
+        );
         ok++;
       } catch (e) {
         errors.add('${file.name}：${_shortError(e)}');
@@ -600,8 +660,8 @@ class _ShelfPageState extends State<ShelfPage> {
     final msg = errors.isEmpty
         ? '已导入 $ok 本并加入书架'
         : ok > 0
-            ? '已导入 $ok 本；${errors.length} 本失败：${errors.first}'
-            : '导入失败：${errors.first}';
+        ? '已导入 $ok 本；${errors.length} 本失败：${errors.first}'
+        : '导入失败：${errors.first}';
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(content: Text(msg), duration: const Duration(seconds: 4)),
     );
