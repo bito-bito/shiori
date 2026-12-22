@@ -810,7 +810,7 @@ class _SearchPageState extends State<SearchPage> {
           ),
           const SizedBox(height: 2),
           Text(
-            '禁漫按整词匹配：输入 Kawa 不会自动命中 KawaGawa，可输入完整作者名或点作者标签。',
+            '全字段和作者范围会自动补查作者的包含匹配（例如输入 Kawa 可找到 KawaGawa）。',
             style: t.textTheme.bodySmall?.copyWith(
               color: t.colorScheme.onSurfaceVariant,
             ),

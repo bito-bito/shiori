@@ -352,10 +352,13 @@ class _SourceSearchPageState extends State<SourceSearchPage> {
                         ),
                     ],
                   ),
-                  if (_scope == SearchScope.all) ...[
+                  if (_scope == SearchScope.all ||
+                      _scope == SearchScope.author) ...[
                     const SizedBox(height: 4),
                     Text(
-                      '会同时查综合、作品、作者、标签、角色并合并去重',
+                      _scope == SearchScope.all
+                          ? '会同时查综合、作品、作者、标签、角色并合并去重；作者名还会补查包含匹配'
+                          : '作者范围会补查作者名的包含匹配（例如 Kawa 可找到 KawaGawa）',
                       style: t.textTheme.bodySmall?.copyWith(
                         color: t.colorScheme.onSurfaceVariant,
                       ),

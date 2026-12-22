@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shiori/core/models.dart';
+import 'package:shiori/core/search_contains.dart';
 import 'package:shiori/runtime/js_bridge.dart';
 
 void main() {
@@ -41,5 +42,32 @@ void main() {
     ]);
     expect(merged.items.map((e) => e.id).toList(), ['1', '2', '3', '4']);
     expect(merged.maxPage, 5);
+  });
+
+  test('作者包含补查只对 4 个以上 ASCII 单词生成 3 字符前缀', () {
+    expect(authorContainsPrefix('Kawa'), 'Kaw');
+    expect(authorContainsPrefix('KawaGawa'), 'Kaw');
+    expect(authorContainsPrefix('Kaw'), isNull);
+    expect(authorContainsPrefix('Kawa Gawa'), isNull);
+    expect(authorContainsPrefix('姐姐大赛'), isNull);
+  });
+
+  test('作者补查只在精确作者命中时触发，并按作者名包含过滤', () {
+    SearchItem item(String id, String author) => SearchItem(
+          sourceKey: 'jm',
+          id: id,
+          title: '作品 $id',
+          author: author,
+        );
+    final exact = [item('1', 'Kawa')];
+    final compound = [item('2', 'KawaGawa')];
+    expect(directAuthorHasExactMatch('kawa', exact), true);
+    expect(directAuthorHasExactMatch('Kawa', compound), false);
+
+    final filtered = filterAuthorContains(
+      [item('1', 'Kawa'), item('2', 'KawaGawa'), item('3', 'InuCreamice')],
+      'Kawa',
+    );
+    expect(filtered.map((e) => e.id).toList(), ['1', '2']);
   });
 }

@@ -232,7 +232,7 @@ class SearchPrefsStore extends ChangeNotifier {
   String get scope => _scope;
   String get mediaType => _mediaType;
 
-  /// 在线搜索使用的字段范围（综合/作品名/作者/标签/角色）。
+  /// 在线搜索使用的字段范围（全字段/综合/作品/作者/标签/角色）。
   SearchScope get searchScope => _searchScope;
 
   /// 用户是否已经有过一次明确的源选择（没有的话首次进页面默认全选）。

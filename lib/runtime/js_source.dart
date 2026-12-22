@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_qjs/flutter_qjs.dart';
 
 import '../core/models.dart';
+import '../core/search_contains.dart';
 import '../core/source.dart';
 import '../sources/repo.dart';
 import 'js_bridge.dart';
@@ -240,6 +241,22 @@ $script
     if (scope == SearchScope.all) {
       return _searchAllFields(keyword, page: page, options: options);
     }
+    if (scope == SearchScope.author) {
+      return _searchAuthorWithContains(
+        keyword,
+        page: page,
+        options: options,
+      );
+    }
+    return _searchScopeRaw(scope, keyword, page: page, options: options);
+  }
+
+  Future<SearchPageResult> _searchScopeRaw(
+    SearchScope scope,
+    String keyword, {
+    int page = 1,
+    List<String>? options,
+  }) async {
     await _ensure();
     final bridge = _bridge;
     if (bridge == null) return searchPage(keyword, page: page, options: options);
@@ -253,6 +270,9 @@ $script
 
   /// 禁漫全字段搜索：同一页依次查询综合/作品/作者/标签/角色，合并去重。
   ///
+  /// 作者字段额外做一次“短前缀 + 作者名包含过滤”，补上禁漫把 Kawa 当成
+  /// 精确作者时漏掉的 KawaGawa 这类复合作者名。
+  ///
   /// 源引擎的 `globalThis.__a` 和桥接的搜索范围都是共享状态，因此这里必须
   /// 顺序执行；并发调用会让不同范围的参数互相覆盖。
   Future<SearchPageResult> _searchAllFields(
@@ -264,12 +284,20 @@ $script
     Object? firstError;
     for (final field in SearchScope.fieldScopes) {
       try {
-        results.add(await searchPageScoped(
-          keyword,
-          page: page,
-          options: options,
-          scope: field,
-        ));
+        if (field == SearchScope.author) {
+          results.add(await _searchAuthorWithContains(
+            keyword,
+            page: page,
+            options: options,
+          ));
+        } else {
+          results.add(await _searchScopeRaw(
+            field,
+            keyword,
+            page: page,
+            options: options,
+          ));
+        }
       } catch (e) {
         firstError ??= e;
       }
@@ -280,6 +308,42 @@ $script
       throw SourceException('搜索失败：$error');
     }
     return mergeSearchResults(results);
+  }
+
+  /// 作者字段：先按原词查；如果原词正好命中作者名，再拿 3 字符前缀补查
+  /// 一次，并按作者名包含原词做本地过滤。
+  Future<SearchPageResult> _searchAuthorWithContains(
+    String keyword, {
+    int page = 1,
+    List<String>? options,
+  }) async {
+    final direct = await _searchScopeRaw(
+      SearchScope.author,
+      keyword,
+      page: page,
+      options: options,
+    );
+    final prefix = authorContainsPrefix(keyword);
+    if (prefix == null ||
+        !directAuthorHasExactMatch(keyword, direct.items)) {
+      return direct;
+    }
+    try {
+      final candidates = await _searchScopeRaw(
+        SearchScope.author,
+        prefix,
+        page: page,
+        options: options,
+      );
+      final matches = filterAuthorContains(candidates.items, keyword);
+      return mergeSearchResults([
+        direct,
+        SearchPageResult(items: matches, maxPage: candidates.maxPage),
+      ]);
+    } catch (_) {
+      // 补查失败不影响直接作者结果。
+      return direct;
+    }
   }
 
   @override
