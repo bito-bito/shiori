@@ -20,7 +20,11 @@ jobs:
   build-ipa:
     # 2026-12 起 GitHub 的 macOS arm64（macos-15 / macos-26）池容量紧张，
     # 排队 15 分钟拿不到 runner 会被自动取消；Intel 池可作临时绕行。
-    runs-on: macos-15-intel
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-15, macos-26, macos-15-intel]
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
@@ -107,7 +111,7 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: Shiori-unsigned-ipa
+          name: Shiori-unsigned-ipa-${{ matrix.runner }}
           path: ${{ steps.package.outputs.ipa }}
           retention-days: 30
 
