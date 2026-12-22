@@ -306,6 +306,11 @@ class JsBridge {
     });
   }
 
+  /// 修改源设置（例如禁漫的 apiDomain 线路）。只影响当前源实例的内存值。
+  void setSetting(String key, dynamic value) {
+    _data['setting:$key'] = value;
+  }
+
   /// AES 解密（ECB / CBC / CFB / OFB）。不少站点把接口数据整段加密，
   /// 源依赖 Convert.decryptAes* 来还原，缺了它整个源就崩在 init 里。
   Uint8List _aesDecrypt(Map<String, dynamic> req) {

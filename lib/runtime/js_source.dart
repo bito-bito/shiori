@@ -7,6 +7,8 @@ import '../core/models.dart';
 import '../core/search_contains.dart';
 import '../core/source.dart';
 import '../sources/repo.dart';
+import '../store/jm_domain_store.dart';
+import 'jm_domains.dart';
 import 'js_bridge.dart';
 import 'js_prelude.dart';
 
@@ -114,6 +116,12 @@ $script
       debugPrint('[js:$key] init 失败: $e');
     }
 
+    // 2.5) 禁漫线路自动选择：源自带域名刷新 + App 兜底线路一起探活。
+    // 只对禁漫做，其它源的 apiDomains 结构不一定存在。
+    if (key == 'jm') {
+      await _autoSelectJmDomain(engine, bridge);
+    }
+
     // 3) 解析源自己的搜索选项：既保留默认值，也把选项标签交给站内搜索页。
     try {
       final opts = engine.evaluate('''(() => {
@@ -193,6 +201,56 @@ $script
 
     _engine = engine;
     _bridge = bridge;
+  }
+
+  /// 禁漫线路自动选择。
+  ///
+  /// 源自带的线路表刷新在部分国内网络会失败，且默认线路可能超时；
+  /// 这里把源返回的线路和 App 内置的当前线路一起匿名探活，选一条通的。
+  /// 选中线路会写回源设置和本地存储，下次启动优先复用它。
+  Future<void> _autoSelectJmDomain(
+    FlutterQjs engine,
+    JsBridge bridge,
+  ) async {
+    try {
+      final raw = engine.evaluate('''(() => {
+        const c = globalThis.__src && globalThis.__src.constructor;
+        const list = c && Array.isArray(c.apiDomains) ? c.apiDomains : [];
+        return JSON.stringify(list.map(x => String(x)));
+      })()''');
+      var sourceDomains = <String>[];
+      if (raw is String && raw.isNotEmpty) {
+        final decoded = jsonDecode(raw);
+        if (decoded is List) {
+          sourceDomains = decoded.map((e) => '$e').toList();
+        }
+      }
+      final domains = mergeJmDomains(sourceDomains);
+      if (domains.isEmpty) return;
+
+      await JmDomainStore.instance.load();
+      final saved = JmDomainStore.instance.host;
+      final preferred =
+          (saved != null && domains.contains(saved)) ? saved : domains.first;
+      final selected = await selectJmWorkingDomain(
+        domains,
+        preferred: preferred,
+      );
+      if (selected == null) {
+        debugPrint('[js:$key] 禁漫线路全部探活失败，保持源设置');
+        return;
+      }
+      final index = domains.indexOf(selected);
+      engine.evaluate('''(() => {
+        const c = globalThis.__src && globalThis.__src.constructor;
+        if (c) c.apiDomains = ${jsonEncode(domains)};
+      })()''');
+      bridge.setSetting('apiDomain', '${index + 1}');
+      await JmDomainStore.instance.setHost(selected);
+      debugPrint('[js:$key] 自动选择禁漫线路 ${index + 1}: $selected');
+    } catch (e) {
+      debugPrint('[js:$key] 自动选择禁漫线路失败: $e');
+    }
   }
 
   Future<dynamic> _call(String fnPath, List<dynamic> args) async {

@@ -9,6 +9,7 @@ import '../../runtime/js_source.dart';
 import '../../sources/legado_source.dart';
 import '../../sources/registry.dart';
 import '../../sources/repo.dart';
+import '../../store/jm_domain_store.dart';
 import '../../store/stores.dart';
 import 'ai_settings_page.dart';
 import 'legado_sources_page.dart';
@@ -33,6 +34,7 @@ class _SourcesPageState extends State<SourcesPage> {
     final merged = Listenable.merge([
       SourceRegistry.instance,
       SourceRepos.instance,
+      JmDomainStore.instance,
       LegadoSourceStore.instance,
       AiSettingsStore.instance,
     ]);
@@ -180,6 +182,17 @@ class _SourcesPageState extends State<SourcesPage> {
                     );
                   },
                 ),
+                if (s.key == 'jm')
+                  Text(
+                    JmDomainStore.instance.host == null
+                        ? '禁漫线路：自动'
+                        : '禁漫线路：自动 · ${JmDomainStore.instance.host}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: t.textTheme.bodySmall?.copyWith(
+                      color: t.colorScheme.onSurfaceVariant,
+                    ),
+                  ),
               ],
             ),
           ),
